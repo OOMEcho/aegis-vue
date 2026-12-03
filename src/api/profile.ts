@@ -37,5 +37,7 @@ export function uploadAvatar(formData: FormData) {
 }
 
 export function logout() {
-  return postRequest('/logout')
+  return postRequest('/profile/refreshToken/logout', null, {
+    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+  })
 }
