@@ -131,7 +131,8 @@
           </el-select>
         </el-form-item>
         <el-form-item label="目标类型" prop="targetType">
-          <el-select v-model="form.targetType" placeholder="请选择目标类型">
+          <el-select v-model="form.targetType" :disabled="deliveryLocked" placeholder="请选择目标类型"
+                     @change="form.targetIds = []">
             <el-option label="全部用户" :value="1"/>
             <el-option label="指定用户" :value="2"/>
             <el-option label="指定角色" :value="3"/>
@@ -139,7 +140,9 @@
           </el-select>
         </el-form-item>
         <el-form-item v-if="form.targetType !== 1" label="目标对象" prop="targetIds">
-          <el-select v-model="form.targetIds" multiple filterable placeholder="请选择目标对象">
+          <el-select v-model="form.targetIds" multiple filterable :disabled="deliveryLocked"
+                     :remote="form.targetType === 2" :remote-method="fetchUsers" :loading="userOptionsLoading"
+                     placeholder="请选择目标对象">
             <el-option
               v-for="item in targetOptions"
               :key="item.value"
@@ -156,9 +159,10 @@
         <el-form-item label="发布时间" prop="publishTime">
           <el-date-picker
             v-model="form.publishTime"
+            :disabled="deliveryLocked || !canPublish"
             type="datetime"
             value-format="yyyy-MM-dd HH:mm:ss"
-            placeholder="为空则立即发布"/>
+            :placeholder="canPublish ? '为空则立即发布' : '保存后由有发布权限的用户发布'"/>
         </el-form-item>
       </el-form>
       <div slot="footer" class="dialog-footer">
@@ -211,30 +215,37 @@ export default {
         noticeContent: [{required: true, message: '请输入通知内容', trigger: 'blur'}]
       },
       userOptions: [],
+      userOptionsLoading: false,
+      userSearchRequest: 0,
       roleOptions: [],
       deptOptions: [],
       PERMS
     }
   },
   computed: {
+    canPublish() {
+      return this.$store.state.permission.permissions.includes('system:notice:publish')
+    },
+    deliveryLocked() {
+      return !!this.form.id && this.form.status !== '0'
+    },
     targetOptions() {
+      let options
       if (this.form.targetType === 2) {
-        return this.userOptions
+        options = this.userOptions
+      } else if (this.form.targetType === 3) {
+        options = this.roleOptions
+      } else if (this.form.targetType === 4) {
+        options = this.deptOptions
+      } else {
+        return []
       }
-      if (this.form.targetType === 3) {
-        return this.roleOptions
-      }
-      if (this.form.targetType === 4) {
-        return this.deptOptions
-      }
-      return []
-    }
-  },
-  watch: {
-    'form.targetType'(value) {
-      if (value === 1) {
-        this.form.targetIds = []
-      }
+      const byId = new Map(options.map(item => [item.value, item]))
+      // 保留当前搜索结果中缺失的已选对象
+      this.form.targetIds.forEach(id => {
+        if (!byId.has(id)) byId.set(id, {value: id, label: id})
+      })
+      return Array.from(byId.values())
     }
   },
   created() {
@@ -274,24 +285,36 @@ export default {
       }
     },
     async fetchTargets() {
+      await Promise.allSettled([
+        this.fetchUsers(''),
+        getRolePageList({pageNum: 1, pageSize: 1000}).then(data => {
+          this.roleOptions = (data.records || []).map(item => ({
+            label: item.roleName,
+            value: String(item.id)
+          }))
+        }),
+        getDeptList({}).then(data => {
+          this.deptOptions = (data || []).map(item => ({
+            label: item.deptName,
+            value: String(item.id)
+          }))
+        })
+      ])
+    },
+    async fetchUsers(username) {
+      const request = ++this.userSearchRequest
+      this.userOptionsLoading = true
       try {
-        const userData = await getUserPageList({pageNum: 1, pageSize: 1000})
-        this.userOptions = (userData.records || []).map(item => ({
+        const data = await getUserPageList({pageNum: 1, pageSize: 50, username})
+        if (request !== this.userSearchRequest) return
+        this.userOptions = (data.records || []).map(item => ({
           label: item.nickname || item.username,
-          value: item.id
-        }))
-        const roleData = await getRolePageList({pageNum: 1, pageSize: 1000})
-        this.roleOptions = (roleData.records || []).map(item => ({
-          label: item.roleName,
-          value: item.id
-        }))
-        const deptData = await getDeptList({})
-        this.deptOptions = (deptData || []).map(item => ({
-          label: item.deptName,
-          value: item.id
+          value: String(item.id)
         }))
       } catch (error) {
         console.error(error)
+      } finally {
+        if (request === this.userSearchRequest) this.userOptionsLoading = false
       }
     },
     handleSearch() {
@@ -335,12 +358,13 @@ export default {
         const detail = await getNoticeDetail(row.id)
         let targetIds = []
         if (Array.isArray(detail.targetIds)) {
-          targetIds = detail.targetIds
+          targetIds = detail.targetIds.map(String)
         } else if (detail.targetIds) {
-          targetIds = detail.targetIds.split(',').map(item => Number(item))
+          targetIds = detail.targetIds.split(',').map(item => item.trim()).filter(Boolean)
         }
         this.form = {
           id: detail.id,
+          status: String(detail.status),
           noticeTitle: detail.noticeTitle,
           noticeType: detail.noticeType,
           noticeContent: detail.noticeContent,
