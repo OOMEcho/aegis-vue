@@ -131,7 +131,8 @@
           </el-select>
         </el-form-item>
         <el-form-item label="目标类型" prop="targetType">
-          <el-select v-model="form.targetType" placeholder="请选择目标类型">
+          <el-select v-model="form.targetType" :disabled="deliveryLocked" placeholder="请选择目标类型"
+                     @change="form.targetIds = []">
             <el-option label="全部用户" :value="1"/>
             <el-option label="指定用户" :value="2"/>
             <el-option label="指定角色" :value="3"/>
@@ -139,7 +140,9 @@
           </el-select>
         </el-form-item>
         <el-form-item v-if="form.targetType !== 1" label="目标对象" prop="targetIds">
-          <el-select v-model="form.targetIds" multiple filterable placeholder="请选择目标对象">
+          <el-select v-model="form.targetIds" multiple filterable :disabled="deliveryLocked"
+                     :remote="form.targetType === 2" :remote-method="fetchUsers" :loading="userOptionsLoading"
+                     placeholder="请选择目标对象">
             <el-option
               v-for="item in targetOptions"
               :key="item.value"
@@ -167,9 +170,10 @@
         <el-form-item label="发布时间" prop="publishTime">
           <el-date-picker
             v-model="form.publishTime"
+            :disabled="deliveryLocked || !canPublish"
             type="datetime"
             value-format="YYYY-MM-DD HH:mm:ss"
-            placeholder="为空则立即发布"/>
+            :placeholder="canPublish ? '为空则立即发布' : '保存后由有发布权限的用户发布'"/>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -183,7 +187,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, nextTick, onBeforeUnmount, shallowRef } from 'vue'
+import { ref, reactive, computed, nextTick, onBeforeUnmount, shallowRef } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance } from 'element-plus'
 import { Editor as WangEditor, Toolbar } from '@wangeditor/editor-for-vue'
@@ -211,9 +215,16 @@ const total = ref(0)
 const tableData = ref<any[]>([])
 const dialogVisible = ref(false)
 const dialogTitle = ref('')
-const userOptions = ref<any[]>([])
-const roleOptions = ref<any[]>([])
-const deptOptions = ref<any[]>([])
+interface TargetOption {
+  value: string
+  label: string
+}
+
+const userOptions = ref<TargetOption[]>([])
+const roleOptions = ref<TargetOption[]>([])
+const deptOptions = ref<TargetOption[]>([])
+const userOptionsLoading = ref(false)
+let userSearchRequest = 0
 
 const formRef = ref<FormInstance>()
 const editorInstance = shallowRef<IDomEditor>()
@@ -240,12 +251,13 @@ const queryParams = reactive({
 
 function getDefaultForm() {
   return {
-    id: null as number | null,
+    id: null as string | null,
+    status: '0',
     noticeTitle: '',
     noticeType: '1',
     noticeContent: '',
     targetType: 1,
-    targetIds: [] as number[],
+    targetIds: [] as string[],
     publishTime: ''
   }
 }
@@ -259,23 +271,26 @@ const rules = {
   noticeContent: [{ required: true, message: '请输入通知内容', trigger: 'blur' }]
 }
 
+const canPublish = computed(() => hasPerm('system:notice:publish'))
+const deliveryLocked = computed(() => !!form.id && form.status !== '0')
 const targetOptions = computed(() => {
+  let options: TargetOption[]
   if (form.targetType === 2) {
-    return userOptions.value
+    options = userOptions.value
+  } else if (form.targetType === 3) {
+    options = roleOptions.value
+  } else if (form.targetType === 4) {
+    options = deptOptions.value
+  } else {
+    return []
   }
-  if (form.targetType === 3) {
-    return roleOptions.value
-  }
-  if (form.targetType === 4) {
-    return deptOptions.value
-  }
-  return []
-})
 
-watch(() => form.targetType, (value) => {
-  if (value === 1) {
-    form.targetIds = []
-  }
+  const byId = new Map(options.map(item => [item.value, item]))
+  // 保留本次搜索结果中缺失的已选对象
+  form.targetIds.forEach(id => {
+    if (!byId.has(id)) byId.set(id, { value: id, label: id })
+  })
+  return Array.from(byId.values())
 })
 
 function noticeTypeText(value: string | number) {
@@ -302,24 +317,37 @@ async function fetchList() {
 }
 
 async function fetchTargets() {
+  await Promise.allSettled([
+    fetchUsers(''),
+    getRolePageList({ pageNum: 1, pageSize: 1000 }).then(data => {
+      roleOptions.value = (data.records || []).map((item: any) => ({
+        label: item.roleName,
+        value: String(item.id)
+      }))
+    }),
+    getDeptList({}).then(data => {
+      deptOptions.value = (data || []).map((item: any) => ({
+        label: item.deptName,
+        value: String(item.id)
+      }))
+    })
+  ])
+}
+
+async function fetchUsers(username: string) {
+  const request = ++userSearchRequest
+  userOptionsLoading.value = true
   try {
-    const userData = await getUserPageList({ pageNum: 1, pageSize: 1000 })
-    userOptions.value = (userData.records || []).map((item: any) => ({
+    const data = await getUserPageList({ pageNum: 1, pageSize: 50, username })
+    if (request !== userSearchRequest) return
+    userOptions.value = (data.records || []).map((item: any) => ({
       label: item.nickname || item.username,
-      value: item.id
-    }))
-    const roleData = await getRolePageList({ pageNum: 1, pageSize: 1000 })
-    roleOptions.value = (roleData.records || []).map((item: any) => ({
-      label: item.roleName,
-      value: item.id
-    }))
-    const deptData = await getDeptList({})
-    deptOptions.value = (deptData || []).map((item: any) => ({
-      label: item.deptName,
-      value: item.id
+      value: String(item.id)
     }))
   } catch (error) {
     console.error(error)
+  } finally {
+    if (request === userSearchRequest) userOptionsLoading.value = false
   }
 }
 
@@ -363,14 +391,15 @@ async function handleEdit(row: any) {
   dialogTitle.value = '编辑通知'
   try {
     const detail = await getNoticeDetail(row.id)
-    let targetIds: number[] = []
+    let targetIds: string[] = []
     if (Array.isArray(detail.targetIds)) {
-      targetIds = detail.targetIds
+      targetIds = detail.targetIds.map(String)
     } else if (detail.targetIds) {
-      targetIds = detail.targetIds.split(',').map((item: string) => Number(item))
+      targetIds = detail.targetIds.split(',').map((item: string) => item.trim()).filter(Boolean)
     }
     Object.assign(form, {
-      id: detail.id,
+      id: String(detail.id),
+      status: String(detail.status),
       noticeTitle: detail.noticeTitle,
       noticeType: detail.noticeType,
       noticeContent: detail.noticeContent,
