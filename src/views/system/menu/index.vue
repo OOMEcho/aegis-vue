@@ -344,7 +344,17 @@ export default {
       if (!this.form.id) {
         return this.menuOptions
       }
-      return this.menuOptions.filter(item => item.id !== this.form.id)
+      const parents = new Map(this.menuOptions.map(item => [item.id, item.parentId]))
+      return this.menuOptions.filter(item => {
+        const visited = new Set()
+        let current = item.id
+        while (current && !visited.has(current)) {
+          if (current === this.form.id) return false
+          visited.add(current)
+          current = parents.get(current)
+        }
+        return !current
+      })
     },
     parentPathHint() {
       const parent = this.menuOptions.find(item => item.id === this.form.parentId)
