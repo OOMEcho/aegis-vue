@@ -120,7 +120,7 @@ instance.interceptors.response.use(async response => {
       try {
         const newAccessToken = await refreshTokenRequest()
         if (!newAccessToken) {
-          return Promise.reject(new Error('刷新 Token 失败'))
+          throw new Error('刷新 Token 失败')
         }
 
         await store.dispatch('auth/saveToken', newAccessToken)

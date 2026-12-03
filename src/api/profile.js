@@ -93,5 +93,7 @@ export function uploadAvatar(formData) {
  * 退出登录
  */
 export function logout() {
-  return postRequest('/logout')
+  return postRequest('/profile/refreshToken/logout', null, {
+    headers: {'X-Requested-With': 'XMLHttpRequest'}
+  })
 }
