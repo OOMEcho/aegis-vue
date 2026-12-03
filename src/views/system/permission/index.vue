@@ -103,7 +103,7 @@
           <el-input v-model="form.permName" placeholder="请输入权限名称"/>
         </el-form-item>
         <el-form-item label="权限编码" prop="permCode">
-          <el-input v-model="form.permCode" placeholder="请输入权限编码"/>
+          <el-input v-model="form.permCode" placeholder="请输入权限编码" :disabled="!!form.id"/>
         </el-form-item>
         <el-form-item label="权限类型" prop="permType">
           <el-select v-model="form.permType" placeholder="请选择权限类型">
