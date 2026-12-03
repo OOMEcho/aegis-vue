@@ -30,21 +30,14 @@ export function downloadFile(filePath) {
  * @param {string} path 文件路径参数
  */
 export function localDownloadFile(path) {
-  if (!path) {
-    return null
+  const url = new URL(path, window.location.origin)
+  const route = '/file/localDownload/'
+  const index = url.pathname.indexOf(route)
+  if (index < 0) {
+    throw new Error('本地下载链接无效')
   }
-  const isFullUrl = /^https?:\/\//.test(path)
-  const isLocalPath = path.startsWith('/file/localDownload')
-  if (isFullUrl || isLocalPath) {
-    return getRequest(path, {}, {responseType: 'blob'})
-  }
-  return getTemporaryDownloadUrl(path).then(data => {
-    const url = data?.downloadUrl || data?.url || Object.values(data || {})[0]
-    if (!url) {
-      return null
-    }
-    return getRequest(url, {}, {responseType: 'blob'})
-  })
+  // 走当前 API 地址和代理，Authorization 只发给本系统
+  return getRequest(url.pathname.slice(index) + url.search, {}, {responseType: 'blob'})
 }
 
 /**
@@ -72,11 +65,12 @@ export function completePresignedUpload(data) {
  * 直传文件到预签名URL
  * @param {string} uploadUrl 预签名上传URL
  * @param {File|Blob} file 文件对象
+ * @param {string} contentType 签名使用的文件类型
  */
-export function uploadToPresignedUrl(uploadUrl, file) {
+export function uploadToPresignedUrl(uploadUrl, file, contentType) {
   return axios.put(uploadUrl, file, {
     headers: {
-      'Content-Type': file?.type || 'application/octet-stream'
+      'Content-Type': contentType || file?.type || 'application/octet-stream'
     }
   })
 }

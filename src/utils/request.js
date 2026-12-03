@@ -65,12 +65,27 @@ instance.interceptors.request.use(config => {
 instance.interceptors.response.use(async response => {
   NProgress.done()
 
-  // 文件下载场景直接返回二进制
-  if (response.config && response.config.responseType === 'blob') {
-    return response.data
+  let payload = response.data
+  if (response.config?.responseType === 'blob') {
+    const hasAttachment = /attachment/i.test(response.headers['content-disposition'] || '')
+    const isJson = /[+/]json\b/i.test(response.headers['content-type'] || payload?.type || '')
+    if (isJson && !hasAttachment) {
+      try {
+        payload = JSON.parse(await payload.text())
+      } catch {
+        payload = null
+      }
+    }
+    if (payload === response.data && response.status < 400) {
+      return payload
+    }
+    if (!payload || payload === response.data) {
+      const message = '下载失败，请稍后重试'
+      showError(message)
+      return Promise.reject(new Error(message))
+    }
   }
 
-  const payload = response.data
   if (!payload || typeof payload !== 'object') {
     if (response.status >= 400) {
       showError('服务不可用，请稍后重试')

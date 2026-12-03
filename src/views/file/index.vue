@@ -272,13 +272,13 @@ export default {
         throw new Error('当前存储平台不支持预签名上传')
       }
 
-      await uploadToPresignedUrl(uploadUrl, file)
+      await uploadToPresignedUrl(uploadUrl, file, response.contentType)
 
       return completePresignedUpload({
         filePath,
         originalFileName: file.name,
         fileSize: file.size,
-        contentType: file.type || 'application/octet-stream'
+        contentType: response.contentType || file.type || 'application/octet-stream'
       })
     },
     addFailedUpload(file, reason, mode = 'normal') {
@@ -409,27 +409,17 @@ export default {
         const data = await getTemporaryDownloadUrl(row.filePath)
         const url = data?.downloadUrl || data?.url || Object.values(data || {})[0]
         if (!url) {
-          const blob = await localDownloadFile(row.filePath)
-          if (blob) {
-            this.downloadBlob(blob, row.originalFileName || row.fileName || 'download')
-            return
-          }
           Message.warning('临时下载链接获取失败')
           return
         }
 
-        if (/^https?:\/\//.test(url)) {
-          window.open(url)
-          return
-        }
-
-        const blob = await localDownloadFile(url)
-        if (blob) {
+        if (row.platform === 'LOCAL') {
+          const blob = await localDownloadFile(url)
           this.downloadBlob(blob, row.originalFileName || row.fileName || 'download')
           return
         }
 
-        window.open(this.toBrowserOpenUrl(url))
+        window.open(this.toBrowserOpenUrl(url), '_blank', 'noopener')
       } catch (error) {
         console.error(error)
       }
