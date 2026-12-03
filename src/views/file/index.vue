@@ -280,13 +280,13 @@ async function uploadOneFileByPresigned(file: File, directory: string) {
     throw new Error('当前存储平台不支持预签名上传')
   }
 
-  await uploadToPresignedUrl(uploadUrl, file)
+  await uploadToPresignedUrl(uploadUrl, file, response.contentType)
 
   return completePresignedUpload({
     filePath,
     originalFileName: file.name,
     fileSize: file.size,
-    contentType: file.type || 'application/octet-stream'
+    contentType: response.contentType || file.type || 'application/octet-stream'
   })
 }
 
@@ -428,27 +428,15 @@ async function handleTempDownload(row: any) {
     const data = await getTemporaryDownloadUrl(row.filePath)
     const url = data?.downloadUrl || data?.url || Object.values(data || {})[0]
     if (!url) {
-      const blob = await localDownloadFile(row.filePath)
-      if (blob) {
-        downloadBlob(blob, row.originalFileName || row.fileName || 'download')
-        return
-      }
       ElMessage.warning('临时下载链接获取失败')
       return
     }
-
-    if (/^https?:\/\//.test(url as string)) {
-      window.open(url as string)
-      return
-    }
-
-    const blob = await localDownloadFile(url as string)
-    if (blob) {
+    if (row.platform === 'LOCAL') {
+      const blob = await localDownloadFile(String(url))
       downloadBlob(blob, row.originalFileName || row.fileName || 'download')
       return
     }
-
-    window.open(toBrowserOpenUrl(url as string))
+    window.open(toBrowserOpenUrl(String(url)), '_blank', 'noopener')
   } catch (error) {
     console.error(error)
   }

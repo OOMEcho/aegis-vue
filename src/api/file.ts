@@ -14,17 +14,14 @@ export function downloadFile(filePath: string) {
 }
 
 export function localDownloadFile(path: string) {
-  if (!path) return null
-  const isFullUrl = /^https?:\/\//.test(path)
-  const isLocalPath = path.startsWith('/file/localDownload')
-  if (isFullUrl || isLocalPath) {
-    return getRequest(path, {}, { responseType: 'blob' })
+  const url = new URL(path, window.location.origin)
+  const route = '/file/localDownload/'
+  const index = url.pathname.indexOf(route)
+  if (index < 0) {
+    throw new Error('本地下载链接无效')
   }
-  return getTemporaryDownloadUrl(path).then((data: Record<string, string>) => {
-    const url = data?.downloadUrl || data?.url || Object.values(data || {})[0]
-    if (!url) return null
-    return getRequest(url, {}, { responseType: 'blob' })
-  })
+  // 走本系统的 API 地址，避免向外部地址发送 Authorization
+  return getRequest(url.pathname.slice(index) + url.search, {}, { responseType: 'blob' })
 }
 
 export function getPresignedUploadUrl(fileName: string, directory?: string) {
@@ -37,9 +34,9 @@ export function completePresignedUpload(data: Record<string, unknown>) {
   return postRequest('/file/presigned-upload-complete', data)
 }
 
-export function uploadToPresignedUrl(uploadUrl: string, file: File | Blob) {
+export function uploadToPresignedUrl(uploadUrl: string, file: File | Blob, contentType?: string) {
   return axios.put(uploadUrl, file, {
-    headers: { 'Content-Type': file?.type || 'application/octet-stream' }
+    headers: { 'Content-Type': contentType || file.type || 'application/octet-stream' }
   })
 }
 
