@@ -373,7 +373,17 @@ const parentOptions = computed(() => {
   if (!form.value.id) {
     return menuOptions.value
   }
-  return menuOptions.value.filter(item => item.id !== form.value.id)
+  const parents = new Map(menuOptions.value.map(item => [item.id, item.parentId]))
+  return menuOptions.value.filter(item => {
+    const visited = new Set<typeof item.id>()
+    let current = item.id
+    while (current && !visited.has(current)) {
+      if (current === form.value.id) return false
+      visited.add(current)
+      current = parents.get(current)
+    }
+    return !current
+  })
 })
 
 const parentPathHint = computed(() => {
