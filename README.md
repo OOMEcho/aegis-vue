@@ -7,6 +7,8 @@
 [![Axios](https://img.shields.io/badge/Axios-1.11.0-yellow.svg)](https://element.eleme.cn/#/zh-CN)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/OOMEcho/aegis)
+<a href="https://atomgit.com/OOMEcho/aegis-vue"><img src="https://atomgit.com/OOMEcho/aegis-vue/star/new_badge.svg" alt="AtomGit" height="20" /></a>
+
 ## 🍟 如果您觉得有帮助，请点右上角 "Star" 支持一下谢谢
 
 </div>
@@ -221,6 +223,7 @@ src/
 感谢以下开源项目：
 
 - 🔥 [JetBrains](https://www.jetbrains.com/)- 世界最好的IDE
+- 🔥 [AtomGit](https://atomgit.com/OOMEcho/aegis-vue) - 在国内托管本项目，帮助中国大陆用户更快访问项目与下载 Release
 - [Vue](https://v2.cn.vuejs.org/) - 基础框架
 - [Vuex](https://vuex.vuejs.org/zh/)- 存储管理
 - [Vue Router](https://router.vuejs.org/)- 路由管理
