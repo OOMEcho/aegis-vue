@@ -263,11 +263,12 @@
           </el-select>
         </el-form-item>
         <el-form-item label="角色" prop="roleIds">
-          <el-select v-model="form.roleIds" placeholder="请选择角色" multiple clearable>
+          <el-select v-model="form.roleIds" placeholder="请选择角色" multiple :disabled="!roleOptions.length">
             <el-option
-              v-for="role in roleOptions"
+              v-for="role in availableRoles"
               :key="role.id"
-              :label="role.roleName"
+              :label="role.status === '1' ? role.roleName + '（已停用）' : role.roleName"
+              :disabled="role.locked"
               :value="role.id"/>
           </el-select>
         </el-form-item>
@@ -315,6 +316,8 @@ export default {
       },
       tableData: [],
       roleOptions: [],
+      originalRoleIds: [],
+      boundRoles: [],
       deptTreeData: [],
       deptTreeLoading: false,
       deptTreeProps: {
@@ -331,10 +334,27 @@ export default {
       dialogTitle: '',
       form: this.getDefaultForm(),
       rules: {
-        username: [{required: true, message: '请输入用户名', trigger: 'blur'}],
-        nickname: [{required: true, message: '请输入昵称', trigger: 'blur'}]
+        username: [{required: true, message: '请输入用户名', trigger: 'blur'}, {
+          validator: (rule, value, done) => done(this.form.id || (value && value.length >= 6 && value.length <= 20)
+            ? undefined : new Error('用户名长度必须在6到20个字符之间')), trigger: 'blur'
+        }],
+        nickname: [{required: true, whitespace: true, max: 32, message: '请输入1到32个字符的昵称', trigger: 'blur'}],
+        email: [{required: true, type: 'email', max: 254, message: '请输入有效邮箱，最多254个字符', trigger: 'blur'}],
+        phone: [{max: 20, message: '手机号最多20个字符', trigger: 'blur'}]
       },
       PERMS
+    }
+  },
+  computed: {
+    availableRoles() {
+      const candidates = new Map(this.roleOptions.filter(role => role.status !== '1').map(role => [role.id, role]))
+      const permissions = this.$store.state.permission.permissions
+      const canRevoke = permissions.includes(PERMS.role.revoke) || permissions.includes(PERMS.role.revokeAll)
+      for (const role of this.boundRoles) {
+        const locked = role.status === '1' || !canRevoke || !candidates.has(role.id)
+        candidates.set(role.id, {...role, locked})
+      }
+      return Array.from(candidates.values())
     }
   },
   created() {
@@ -443,6 +463,7 @@ export default {
     },
     handleAdd() {
       this.dialogTitle = '新增用户'
+      this.boundRoles = []
       this.form = this.getDefaultForm()
       this.deptFormLabel = ''
       this.deptFormFilter = ''
@@ -461,7 +482,9 @@ export default {
       this.dialogTitle = '编辑用户'
       try {
         const detail = await getUserDetail(row.id)
+        this.boundRoles = detail.roleList || []
         const roleIds = (detail.roleList || []).map(item => item.id)
+        this.originalRoleIds = roleIds.slice()
         this.form = {
           id: detail.id,
           deptId: detail.deptId,
@@ -577,7 +600,12 @@ export default {
         }
         try {
           if (this.form.id) {
-            await updateUser(this.form)
+            const payload = {...this.form}
+            if (payload.roleIds.length === this.originalRoleIds.length &&
+              payload.roleIds.every(id => this.originalRoleIds.includes(id))) {
+              delete payload.roleIds
+            }
+            await updateUser(payload)
             Message.success('修改成功')
           } else {
             await addUser(this.form)
@@ -591,7 +619,7 @@ export default {
       })
     },
     handleDelete(row) {
-      this.$confirm(`确认删除用户 ${row.username} 吗？`, '提示', {type: 'warning'})
+      this.$confirm(`删除用户 ${row.username} 会清除角色关联、邮箱和手机号，用户名仍会保留。确认删除吗？`, '提示', {type: 'warning'})
         .then(async () => {
           await deleteUser(row.id)
           Message.success('删除成功')

@@ -199,18 +199,6 @@ export default {
     AnimatedCharacters
   },
   data() {
-    // 邮箱验证规则
-    const validateEmail = (rule, value, callback) => {
-      const emailReg = /^[a-zA-Z0-9_-]+@[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)+$/;
-      if (!value) {
-        callback(new Error('请输入邮箱'));
-      } else if (!emailReg.test(value)) {
-        callback(new Error('请输入正确的邮箱格式'));
-      } else {
-        callback();
-      }
-    };
-
     return {
       loginType: 'password', // 'password' | 'email'
 
@@ -237,7 +225,7 @@ export default {
       },
       emailRules: {
         email: [
-          {required: true, validator: validateEmail, trigger: 'blur'}
+          {required: true, type: 'email', max: 254, message: '请输入有效邮箱，最多254个字符', trigger: 'blur'}
         ],
         code: [
           {required: true, message: '请输入验证码', trigger: 'blur'},

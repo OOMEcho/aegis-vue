@@ -99,7 +99,9 @@ export default {
         confirmPassword: ''
       },
       profileRules: {
-        nickname: [{required: true, message: '请输入昵称', trigger: 'blur'}]
+        nickname: [{required: true, whitespace: true, max: 32, message: '请输入1到32个字符的昵称', trigger: 'blur'}],
+        email: [{required: true, type: 'email', max: 254, message: '请输入有效邮箱，最多254个字符', trigger: 'blur'}],
+        phone: [{max: 20, message: '手机号最多20个字符', trigger: 'blur'}]
       },
       passwordRules: {
         oldPassword: [{required: true, message: '请输入旧密码', trigger: 'blur'}],

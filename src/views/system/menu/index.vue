@@ -508,7 +508,7 @@ export default {
       })
     },
     handleDelete(row) {
-      this.$confirm(`确认删除菜单 ${row.menuName} 吗？`, '提示', {type: 'warning'})
+      this.$confirm(`永久删除菜单 ${row.menuName} 会同时清理菜单权限关联。确认删除吗？`, '提示', {type: 'warning'})
         .then(async () => {
           await deleteMenu(row.id)
           Message.success('删除成功')
