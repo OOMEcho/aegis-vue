@@ -101,5 +101,52 @@ async function dictionaries() {
   assert.equal(vm.dictLabel('HISTORY', 0), '已停用')
 }
 
-Promise.all([userForm(), files(), dictionaries()]).then(() => console.log('3 form checks passed'))
+async function menuPaths() {
+  let latest
+  let updates = 0
+  const component = load('views/system/menu/index.vue', {
+    '@/api/menu': {getMenuList: async () => latest, updateMenu: async () => { updates++ }},
+    '@/store/modules/permission': {hasMenuView: view => view === '/new/group/user'}
+  })
+  const vm = {
+    ...component.methods,
+    form: {menuType: 'D', id: '1', parentId: 0},
+    menuOptions: [
+      {id: '1', parentId: '0', menuType: 'D', path: '/old'},
+      {id: '2', parentId: '1', menuType: 'D', path: '/old/group'},
+      {id: '3', parentId: '2', menuType: 'M', path: '/old/group/user'},
+      {id: '4', parentId: '0', menuType: 'M', path: '/old/other'}
+    ]
+  }
+  const validate = component.data.call(vm).rules.path[1].validator
+  const check = value => validate(null, value, error => { if (error) throw error })
+  assert.deepEqual(component.computed.parentOptions.call(vm).map(item => item.id), ['4'])
+  check('/new')
+  assert.throws(() => check('/missing'), /找不到.*\/missing\/group\/user/)
+  vm.form = {menuType: 'M', id: null, parentId: '2'}
+  vm.parentPathHint = '/new/group'
+  check('/user')
+  check('/new/group/user')
+  assert.throws(() => check('/missing'), /找不到.*\/new\/group\/missing/)
+  vm.form = {menuType: 'D', id: '2', parentId: '5'}
+  vm.parentPathHint = '/new'
+  check('/group')
+  assert.throws(() => check('/other'), /找不到.*\/new\/other\/user/)
+
+  // 编辑期间新增的下级菜单也必须校验，不能仅检查打开窗口时的列表。
+  vm.form = {menuType: 'D', id: '1', parentId: 0, path: '/new'}
+  vm.parentPathHint = ''
+  vm.dialogVisible = true
+  vm.fetchList = () => {}
+  vm.$refs = {formRef: {validate: done => validate(null, vm.form.path, error => done(!error))}}
+  latest = [...vm.menuOptions, {id: '5', parentId: '1', menuType: 'M', path: '/old/missing'}]
+  await vm.submitForm()
+  assert.equal(updates, 0)
+  assert.equal(vm.dialogVisible, true)
+  latest = latest.slice(0, -1)
+  await vm.submitForm()
+  assert.equal(updates, 1)
+}
+
+Promise.all([userForm(), files(), dictionaries(), menuPaths()]).then(() => console.log('4 form checks passed'))
   .catch(error => { console.error(error); process.exitCode = 1 })

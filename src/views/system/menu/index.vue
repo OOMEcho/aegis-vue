@@ -175,7 +175,7 @@
       </el-form>
       <div slot="footer" class="dialog-footer">
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitForm">确定</el-button>
+        <el-button type="primary" :loading="saving" @click="submitForm">确定</el-button>
       </div>
     </el-dialog>
 
@@ -279,7 +279,8 @@ export default {
         return
       }
       const parent = this.menuOptions.find(item => item.id === value)
-      if (parent && parent.menuType === 'M') {
+      if (!parent) return callback(new Error('上级菜单不存在，请重新选择'))
+      if (parent.menuType === 'M') {
         callback(new Error('菜单不能创建子菜单，请选择目录作为上级'))
         return
       }
@@ -301,10 +302,7 @@ export default {
 
       const parent = this.parentPathHint
       const path = parent && !value.startsWith(parent + '/') && value !== parent ? parent + value : value
-      if (this.form.menuType === 'M' && !hasMenuView(path)) {
-        return callback(new Error('找不到对应的前端页面 ' + path))
-      }
-      callback()
+      callback(this.checkMenuPath(path))
     }
 
     return {
@@ -320,6 +318,7 @@ export default {
       expandAll: true,
       tableKey: 0,
       dialogVisible: false,
+      saving: false,
       dialogTitle: '',
       form: this.getDefaultForm(),
       rules: {
@@ -362,7 +361,7 @@ export default {
           visited.add(current)
           current = parents.get(current)
         }
-        return !current
+        return !current || current === '0'
       })
     },
     parentPathHint() {
@@ -420,6 +419,41 @@ export default {
     }
   },
   methods: {
+    // 目录路径变更时，按后端的级联更新规则检查每个下级页面的最终路径。
+    checkMenuPath(path) {
+      if (path.length > 128) return new Error('菜单路径不能超过128个字符')
+      if (this.form.menuType === 'M') {
+        return hasMenuView(path) ? undefined : new Error('找不到对应的前端页面 ' + path)
+      }
+      if (!this.form.id) return
+      const original = this.menuOptions.find(item => item.id === this.form.id)
+      if (!original) return new Error('菜单已变更，请刷新后重试')
+      if (original.path === path) return
+
+      const children = new Map()
+      for (const item of this.menuOptions) {
+        if (!children.has(item.parentId)) children.set(item.parentId, [])
+        children.get(item.parentId).push(item)
+      }
+      const pending = [original]
+      const visited = new Set()
+      while (pending.length) {
+        const parent = pending.pop()
+        if (visited.has(parent.id)) return new Error('菜单层级存在循环，请检查上级菜单')
+        visited.add(parent.id)
+        for (const child of children.get(parent.id) || []) {
+          if (!child.path || !child.path.startsWith(parent.path + '/')) {
+            return new Error('下级菜单路径与原目录不一致，请先调整下级菜单')
+          }
+          const nextPath = path + child.path.slice(original.path.length)
+          if (nextPath.length > 128) return new Error('下级菜单路径超过128个字符 ' + nextPath)
+          if (child.menuType === 'M' && !hasMenuView(nextPath)) {
+            return new Error('找不到对应的前端页面 ' + nextPath)
+          }
+          pending.push(child)
+        }
+      }
+    },
     getDefaultForm() {
       return {
         id: null,
@@ -498,25 +532,33 @@ export default {
         console.error(error)
       }
     },
-    submitForm() {
-      this.$refs.formRef.validate(async valid => {
-        if (!valid) {
-          return
+    async submitForm() {
+      if (this.saving) return
+      this.saving = true
+      const form = this.form
+      try {
+        // 校验前获取完整菜单，避免漏掉筛选隐藏或编辑期间新增的下级菜单。
+        if (form.id || form.parentId) {
+          const menus = await getMenuList({})
+          if (!this.dialogVisible || this.form !== form) return
+          this.menuOptions = menus
         }
-        try {
-          if (this.form.id) {
-            await updateMenu(this.form)
-            Message.success('修改成功')
-          } else {
-            await addMenu(this.form)
-            Message.success('新增成功')
-          }
-          this.dialogVisible = false
-          this.fetchList()
-        } catch (error) {
-          console.error(error)
+        const valid = await new Promise(resolve => this.$refs.formRef.validate(resolve))
+        if (!valid || !this.dialogVisible || this.form !== form) return
+        if (form.id) {
+          await updateMenu(form)
+          Message.success('修改成功')
+        } else {
+          await addMenu(form)
+          Message.success('新增成功')
         }
-      })
+        if (this.form === form) this.dialogVisible = false
+        this.fetchList()
+      } catch (error) {
+        console.error(error)
+      } finally {
+        this.saving = false
+      }
     },
     handleDelete(row) {
       this.$confirm(`永久删除菜单 ${row.menuName} 会同时清理菜单权限关联。确认删除吗？`, '提示', {type: 'warning'})
