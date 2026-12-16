@@ -4,6 +4,9 @@
   "private": true,
   "scripts": {
     "serve": "vue-cli-service serve --port 9090 --open",
+    "check:menus": "node scripts/menu-views.cjs --check",
+    "prebuild": "node scripts/menu-views.cjs --if-present",
+    "pretest": "node scripts/menu-views.cjs --if-present",
     "build": "vue-cli-service build",
     "lint": "vue-cli-service lint",
     "test": "node tests/session.cjs && node tests/forms.cjs"

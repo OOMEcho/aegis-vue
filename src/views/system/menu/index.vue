@@ -129,7 +129,7 @@
               :key="item.id"
               :label="item.menuName"
               :value="item.id"
-              :disabled="item.menuType === 'M'"/>
+              :disabled="item.menuType === 'M' || item.status === '1'"/>
           </el-select>
           <div class="form-hint">菜单不能创建子菜单，请选择目录作为上级</div>
         </el-form-item>
@@ -140,14 +140,14 @@
           <el-input v-model="form.name" placeholder="请输入路由名称"/>
         </el-form-item>
         <el-form-item label="路由地址" prop="path">
-          <el-input v-model="form.path" placeholder="如 user 或 /user"/>
-          <div class="form-hint">仅支持英文字母；不带“/”将自动拼接父级路径，带“/”视为完整路径</div>
+          <el-input v-model="form.path" placeholder="如 /system/user"/>
+          <div class="form-hint">请输入以 / 开头的路径。菜单最终路径须对应 views 下的页面。</div>
           <div v-if="parentPathHint" class="form-hint">当前父级：{{ parentPathHint }}</div>
         </el-form-item>
         <el-form-item label="菜单类型" prop="menuType">
           <el-radio-group v-model="form.menuType">
             <el-radio label="D">目录</el-radio>
-            <el-radio label="M">菜单</el-radio>
+            <el-radio label="M" :disabled="hasChildMenus">菜单</el-radio>
           </el-radio-group>
         </el-form-item>
         <el-form-item label="菜单图标" prop="icon">
@@ -250,6 +250,7 @@
 </template>
 
 <script>
+import {hasMenuView} from '@/store/modules/permission'
 import {
   addMenu,
   deleteMenu,
@@ -290,14 +291,19 @@ export default {
         return callback(new Error('请输入路由地址'))
       }
 
-      const reg = /^\/[A-Za-z0-9-]+(\/[A-Za-z0-9-]+)*$/
+      const reg = /^\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/
 
       if (!reg.test(value)) {
         return callback(
-          new Error('路由地址需以 / 开头，仅支持字母、数字、-，可多级路径')
+          new Error('路由地址需以 / 开头，仅支持字母、数字、下划线和短横杠，可多级路径')
         )
       }
 
+      const parent = this.parentPathHint
+      const path = parent && !value.startsWith(parent + '/') && value !== parent ? parent + value : value
+      if (this.form.menuType === 'M' && !hasMenuView(path)) {
+        return callback(new Error('找不到对应的前端页面 ' + path))
+      }
       callback()
     }
 
@@ -340,6 +346,9 @@ export default {
     }
   },
   computed: {
+    hasChildMenus() {
+      return !!this.form.id && this.menuOptions.some(item => item.parentId === this.form.id)
+    },
     parentOptions() {
       if (!this.form.id) {
         return this.menuOptions
@@ -430,7 +439,8 @@ export default {
       this.loading = true
       try {
         const list = await getMenuList(this.queryParams)
-        this.menuOptions = list || []
+        const filtered = Object.values(this.queryParams).some(value => !!value)
+        this.menuOptions = (filtered ? await getMenuList({}) : list) || []
         this.tableData = this.buildTree(list || [])
       } catch (error) {
         console.error(error)

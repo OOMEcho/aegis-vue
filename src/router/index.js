@@ -98,6 +98,51 @@ function resolvePageTitle(to) {
   return process.env.VUE_APP_TITLE || 'aegis'
 }
 
+async function installRoutes(userInfo) {
+  const accessRoutes = await store.dispatch('permission/generateRoutes', userInfo)
+
+  // 动态添加路由（后端返回的菜单结构）
+  accessRoutes.forEach(route => {
+    router.addRoute('layout', route)
+  })
+
+  if (!is404Added) {
+    router.addRoute({
+      path: '*',
+      redirect: '/404'
+    })
+    is404Added = true
+  }
+}
+
+// 仅在权限或菜单实际变化时重建路由，避免普通业务拒绝导致表单丢失。
+let syncingPermissions
+export function syncPermissions() {
+  if (syncingPermissions) return syncingPermissions
+  const previous = store.state.auth.userInfo
+  if (!previous || !store.state.auth.accessToken) return
+  const sessionId = store.state.auth.sessionId
+  syncingPermissions = store.dispatch('auth/fetchUserInfo', {force: true, commitInfo: false}).then(async info => {
+    if (sessionId !== store.state.auth.sessionId) return
+    const snapshot = user => JSON.stringify([user.routerVoList, [...(user.permissions || [])].sort()])
+    if (snapshot(previous) === snapshot(info)) return
+    store.commit('auth/SET_USER_INFO', info)
+    resetRouter()
+    await installRoutes(info)
+    await store.dispatch('tagsView/delAll')
+    const current = router.currentRoute
+    if (router.resolve(current.fullPath).route.path === '/404') {
+      await router.replace('/dashboard')
+    } else {
+      await store.dispatch('tagsView/addView', current)
+      store.commit('tagsView/INCREMENT_VIEW_KEY')
+    }
+  }).catch(error => console.error('同步权限失败', error)).finally(() => {
+    syncingPermissions = null
+  })
+  return syncingPermissions
+}
+
 router.beforeEach(async (to, from, next) => {
   NProgress.start()
 
@@ -116,20 +161,7 @@ router.beforeEach(async (to, from, next) => {
       } else {
         try {
           const userInfo = await store.dispatch('auth/fetchUserInfo')
-          const accessRoutes = await store.dispatch('permission/generateRoutes', userInfo)
-
-          // 动态添加路由（后端返回的菜单结构）
-          accessRoutes.forEach(route => {
-            router.addRoute('layout', route)
-          })
-
-          if (!is404Added) {
-            router.addRoute({
-              path: '*',
-              redirect: '/404'
-            })
-            is404Added = true
-          }
+          await installRoutes(userInfo)
 
           // 重要：使用 replace 避免留下历史记录
           next({...to, replace: true})

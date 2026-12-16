@@ -1,4 +1,4 @@
-import {getRequest, postRequest, putRequest, deleteRequest} from "@/utils/request"
+import {getRequest, postRequest, putRequest} from "@/utils/request"
 
 /**
  * 新增字典
@@ -18,14 +18,6 @@ import {getRequest, postRequest, putRequest, deleteRequest} from "@/utils/reques
  */
 export function addDictionary(data) {
   return postRequest('/dictionary/add', data)
-}
-
-/**
- * 删除字典
- * @param {number} id 字典ID
- */
-export function deleteDictionary(id) {
-  return deleteRequest(`/dictionary/delete/${id}`)
 }
 
 /**

@@ -3,7 +3,7 @@ import NProgress from 'nprogress'
 import 'nprogress/nprogress.css'
 import {Message} from 'element-ui'
 import store from '@/store'
-import router, {resetRouter} from '@/router'
+import router, {resetRouter, syncPermissions} from '@/router'
 
 // 基础配置
 const instance = axios.create({
@@ -137,6 +137,10 @@ instance.interceptors.response.use(async response => {
       }
     }
     return instance({...config, __retried: true})
+  }
+
+  if (code === 403 && config.url !== '/profile/info' && sessionId === store.state.auth.sessionId) {
+    syncPermissions()
   }
 
   if (code !== 200) {

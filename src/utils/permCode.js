@@ -55,8 +55,7 @@ export const PERMS = Object.freeze({
   // 字典管理
   dict: {
     add: 'system:dict:add:btn',
-    update: 'system:dict:update:btn',
-    delete: 'system:dict:delete:btn'
+    update: 'system:dict:update:btn'
   },
   // 白名单管理
   whitelist: {

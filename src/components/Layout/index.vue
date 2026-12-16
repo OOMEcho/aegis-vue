@@ -91,7 +91,7 @@
 import AsideComponent from '@/components/Aside/index.vue'
 import TagsView from '@/components/TagsView/index.vue'
 import {getAvatarPreview, logout} from '@/api/profile'
-import {resetRouter} from '@/router'
+import {resetRouter, syncPermissions} from '@/router'
 import {getUnreadCount} from '@/api/notice'
 
 export default {
@@ -157,9 +157,11 @@ export default {
   },
   mounted() {
     document.addEventListener('keydown', this.handleGlobalKeydown)
+    document.addEventListener('visibilitychange', this.handleVisibilityChange)
   },
   beforeDestroy() {
     document.removeEventListener('keydown', this.handleGlobalKeydown)
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange)
     this.revokeAvatarPreview()
   },
   watch: {
@@ -186,6 +188,9 @@ export default {
     }
   },
   methods: {
+    handleVisibilityChange() {
+      if (document.visibilityState === 'visible') syncPermissions()
+    },
     async fetchUserInfo() {
       try {
         await this.$store.dispatch('auth/fetchUserInfo')

@@ -34,14 +34,14 @@ const actions = {
     commit('SET_USER_INFO', null)
     return true
   },
-  async fetchUserInfo({commit, state}, {force = false} = {}) {
+  async fetchUserInfo({commit, state}, {force = false, commitInfo = true} = {}) {
     if (state.userInfo && !force) {
       return state.userInfo
     }
     const sessionId = state.sessionId
     const userInfo = await getUserInfo()
     if (sessionId !== state.sessionId) throw new Error('登录状态已变化')
-    commit('SET_USER_INFO', userInfo)
+    if (commitInfo) commit('SET_USER_INFO', userInfo)
     return userInfo
   }
 }

@@ -119,6 +119,16 @@ npm run build
 
 构建产物输出到 `dist` 目录。
 
+### 检查菜单页面
+
+新增、移动或删除 `src/views` 中的 `index.vue` 后，运行 `node scripts/menu-views.cjs` 查看最新路径列表，将结果同步到后端 `src/main/resources/menu-views.txt`。在前端根目录执行以下命令核对两个仓库。
+
+```bash
+npm run check:menus -- ../aegis
+```
+
+`npm test` 和 `npm run build` 会查找同级的 `aegis` 或 `../../BackEndProjects/aegis`。仅检出前端时自动跳过检查。可通过环境变量 `AEGIS_BACKEND_DIR` 指定后端根目录。指定后端目录或主动运行 `check:menus` 时，清单缺失、重复或与页面不一致都会使检查失败。
+
 ## 📦 功能模块
 
 ### 🎯 核心模块

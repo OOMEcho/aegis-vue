@@ -48,6 +48,7 @@
         <div class="upload-row">
           <el-upload
             ref="batchUpload"
+            :disabled="batchUploading"
             action="#"
             multiple
             :auto-upload="false"
@@ -56,7 +57,7 @@
             :on-remove="handleBatchRemove">
             <el-button size="small" v-perm="PERMS.file.uploadBatch">选择批量文件</el-button>
           </el-upload>
-          <el-button type="success" size="small" v-perm="PERMS.file.uploadBatch" @click="submitBatchUpload">
+          <el-button type="success" size="small" v-perm="PERMS.file.uploadBatch" :loading="batchUploading" @click="submitBatchUpload">
             批量上传
           </el-button>
         </div>
@@ -76,6 +77,7 @@
                     size="mini"
                     icon="el-icon-refresh"
                     class="action-icon is-neutral"
+                    :loading="scope.row.retrying"
                     @click="retryFailed(scope.row)"/>
                 </el-tooltip>
                 <el-tooltip content="移除" placement="top" popper-class="action-tooltip">
@@ -199,6 +201,7 @@ export default {
       uploadDirectory: '',
       uploadPlatform: '',
       batchFileList: [],
+      batchUploading: false,
       fileRecords: [],
       failedUploads: [],
       PERMS
@@ -281,7 +284,7 @@ export default {
         contentType: response.contentType || file.type || 'application/octet-stream'
       })
     },
-    addFailedUpload(file, reason, mode = 'normal') {
+    addFailedUpload(file, reason, mode = 'normal', directory = this.uploadDirectory) {
       if (!file) {
         return
       }
@@ -294,8 +297,9 @@ export default {
         name: file.name,
         file,
         platform: this.uploadPlatform,
-        directory: this.uploadDirectory,
+        directory,
         mode,
+        retrying: false,
         reason: reason || '上传失败'
       })
     },
@@ -351,32 +355,47 @@ export default {
         Message.warning('请先选择文件')
         return
       }
+      if (this.batchUploading) return
+      this.batchUploading = true
+      const files = this.batchFileList.map(item => item.raw)
+      const directory = this.uploadDirectory
       const formData = new FormData()
-      this.batchFileList.forEach(item => {
-        formData.append('files', item.raw)
-      })
+      files.forEach(file => formData.append('files', file))
       try {
-        await uploadFilesBatch(formData, this.uploadDirectory)
-        await this.fetchList()
+        const results = await uploadFilesBatch(formData, directory)
+        let failed = 0
+        results.forEach((result, index) => {
+          if (!result.metadata) {
+            failed++
+            this.addFailedUpload(files[index], result.error, 'batch', directory)
+          }
+        })
         this.batchFileList = []
-        if (this.$refs.batchUpload) {
-          this.$refs.batchUpload.clearFiles()
-        }
-        Message.success('批量上传成功')
+        this.$refs.batchUpload.clearFiles()
+        if (failed) Message.warning('上传成功 ' + (files.length - failed) + ' 个，失败 ' + failed + ' 个')
+        else Message.success('批量上传成功')
       } catch (error) {
-        console.error(error)
-        Message.error('批量上传失败')
-        this.batchFileList.forEach(item => this.addFailedUpload(item.raw || item, '批量上传失败', 'normal'))
-        this.batchFileList = []
-        if (this.$refs.batchUpload) {
-          this.$refs.batchUpload.clearFiles()
-        }
+        Message.warning('未能确认批量上传结果，请核对文件列表后再重试')
+      } finally {
+        this.batchUploading = false
+        await this.fetchList()
       }
     },
     async retryFailed(item) {
+      if (item.retrying) return
+      item.retrying = true
       try {
         let record = null
-        if (item.mode === 'presigned') {
+        if (item.mode === 'batch') {
+          const data = new FormData()
+          data.append('files', item.file)
+          const [result] = await uploadFilesBatch(data, item.directory)
+          if (!result.metadata) {
+            item.reason = result.error
+            throw new Error(result.error)
+          }
+          record = result.metadata
+        } else if (item.mode === 'presigned') {
           record = await this.uploadOneFileByPresigned(item.file, item.directory)
         } else {
           record = await this.uploadOneFile(item.file, item.platform, item.directory)
@@ -390,6 +409,8 @@ export default {
       } catch (error) {
         console.error(error)
         Message.error(`重试失败：${item.name}`)
+      } finally {
+        item.retrying = false
       }
     },
     async retryAllFailed() {
