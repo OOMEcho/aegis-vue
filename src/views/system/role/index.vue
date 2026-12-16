@@ -126,7 +126,7 @@
           <el-input v-model="form.roleName" placeholder="请输入角色名称"/>
         </el-form-item>
         <el-form-item label="角色编码" prop="roleCode">
-          <el-input v-model="form.roleCode" placeholder="请输入角色编码"/>
+          <el-input v-model="form.roleCode" :disabled="!!form.id" placeholder="请输入角色编码"/>
         </el-form-item>
         <el-form-item label="排序" prop="orderNum">
           <el-input-number v-model="form.orderNum" :min="0"/>
@@ -694,7 +694,7 @@ export default {
       })
     },
     handleDelete(row) {
-      this.$confirm(`确认删除角色 ${row.roleName} 吗？`, '提示', {type: 'warning'})
+      this.$confirm(`删除角色 ${row.roleName} 将清理权限和部门关联，角色编码仍会保留。确认删除吗？`, '提示', {type: 'warning'})
         .then(async () => {
           await deleteRole(row.id)
           Message.success('删除成功')

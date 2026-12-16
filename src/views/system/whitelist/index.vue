@@ -253,7 +253,7 @@ export default {
       })
     },
     handleDelete(row) {
-      this.$confirm(`确认删除白名单 ${row.requestUri} 吗？`, '提示', {type: 'warning'})
+      this.$confirm(`永久删除白名单 ${row.requestUri} 后，接口将按其余白名单和资源规则判断访问权限。确认删除吗？`, '提示', {type: 'warning'})
         .then(async () => {
           await deleteWhitelist(row.id)
           Message.success('删除成功')

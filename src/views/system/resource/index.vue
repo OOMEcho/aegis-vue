@@ -400,7 +400,7 @@ export default {
       })
     },
     handleDelete(row) {
-      this.$confirm(`删除 ${row.requestMethod} ${row.requestUri} 后，若没有其他匹配规则，所有已登录用户都能访问。确认删除吗？`, '提示', {type: 'warning'})
+      this.$confirm(`永久删除 ${row.requestMethod} ${row.requestUri} 后，若没有其他匹配规则，所有已登录用户都能访问。确认删除吗？`, '提示', {type: 'warning'})
         .then(async () => {
           await deleteResource(row.id)
           Message.success('删除成功')

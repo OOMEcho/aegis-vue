@@ -397,7 +397,7 @@ export default {
       })
     },
     handleDelete(row) {
-      this.$confirm(`确认删除部门 ${row.deptName} 吗？`, '提示', {type: 'warning'})
+      this.$confirm(`删除部门 ${row.deptName} 会同时清理对应的角色数据范围关联。确认删除吗？`, '提示', {type: 'warning'})
         .then(async () => {
           await deleteDept(row.id)
           Message.success('删除成功')
