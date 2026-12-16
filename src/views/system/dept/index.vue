@@ -279,6 +279,7 @@ export default {
         const detail = await getDeptDetail(row.id)
         this.form = {
           id: detail.id,
+          version: detail.version,
           deptName: detail.deptName,
           parentId: detail.parentId,
           orderNum: detail.orderNum,

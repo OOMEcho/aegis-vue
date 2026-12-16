@@ -236,6 +236,7 @@ export default {
       this.dialogTitle = '编辑权限'
       this.form = {
         id: row.id,
+        version: row.version,
         permName: row.permName,
         permCode: row.permCode,
         permType: row.permType,

@@ -149,6 +149,7 @@ export default {
       immediate: true,
       handler(info) {
         this.profileForm = {
+          version: info.version,
           username: info.username || '',
           nickname: info.nickname || '',
           email: info.email || '',
@@ -235,6 +236,7 @@ export default {
         }
         try {
           const payload = {
+            version: this.profileForm.version,
             nickname: this.profileForm.nickname,
             email: this.profileForm.email,
             phone: this.profileForm.phone,

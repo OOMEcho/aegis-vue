@@ -23,7 +23,7 @@ async function userForm() {
   const component = load('views/system/user/index.vue', {
     '@/utils/permCode': {PERMS: {role: {grant: 'grant', list: 'list'}}},
     '@/api/user': {
-      getUserDetail: async () => ({id: '10', deptId: '1', deptName: '研发',
+      getUserDetail: async () => ({id: '10', version: 5, deptId: '1', deptName: '研发',
         revocableRoleIds: ['1'], roleList: [{id: '1', status: '0'}, {id: '2', status: '1'}]}),
       updateUser: async data => saved.push(data)
     }
@@ -41,6 +41,7 @@ async function userForm() {
   assert.equal(component.computed.canChangeRoles.call({availableRoles: [roles[1]]}), false)
   vm.form.nickname = '新昵称'
   vm.submitForm()
+  assert.equal(saved[0].version, 5)
   assert.equal('roleIds' in saved[0], false)
   vm.availableRoles = roles
   vm.$message = {warning() {}}

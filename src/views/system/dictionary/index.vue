@@ -220,6 +220,7 @@ export default {
       this.dialogTitle = '编辑字典'
       this.form = {
         id: row.id,
+        version: row.version,
         dictName: row.dictName,
         dictType: row.dictType,
         dictLabel: row.dictLabel,

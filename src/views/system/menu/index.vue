@@ -480,6 +480,7 @@ export default {
         const detail = await getMenuDetail(row.id)
         this.form = {
           id: detail.id,
+          version: detail.version,
           menuCode: detail.menuCode,
           menuName: detail.menuName,
           parentId: detail.parentId === 0 || detail.parentId === '0' || detail.parentId === null || detail.parentId === undefined ? 0 : detail.parentId,

@@ -663,6 +663,7 @@ export default {
       this.dialogTitle = '编辑角色'
       this.form = {
         id: row.id,
+        version: row.version,
         roleName: row.roleName,
         roleCode: row.roleCode,
         orderNum: row.orderNum || 0,
@@ -752,6 +753,7 @@ export default {
         this.deptChecked = data.checkedKeys || []
         this.dataScopeForm = {
           id: row.id,
+          version: data.version,
           dataScope: data.dataScope,
           deptCheckStrictly: data.deptCheckStrictly == null ? 1 : data.deptCheckStrictly
         }
@@ -944,6 +946,7 @@ export default {
           : checkedKeys
         const payload = {
           id: this.dataScopeForm.id,
+          version: this.dataScopeForm.version,
           dataScope: this.dataScopeForm.dataScope,
           deptIds,
           deptCheckStrictly: this.dataScopeForm.deptCheckStrictly

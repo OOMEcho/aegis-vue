@@ -509,6 +509,7 @@ export default {
         this.originalRoleIds = roleIds.slice()
         this.form = {
           id: detail.id,
+          version: detail.version,
           deptId: detail.deptId,
           username: detail.username,
           nickname: detail.nickname,

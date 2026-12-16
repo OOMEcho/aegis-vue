@@ -329,6 +329,7 @@ export default {
         this.originalRule = detail
         this.form = {
           id: detail.id,
+          version: detail.version,
           requestMethod: detail.requestMethod,
           requestUri: detail.requestUri,
           permCode: detail.permCode,

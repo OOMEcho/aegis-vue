@@ -364,6 +364,7 @@ export default {
         }
         this.form = {
           id: detail.id,
+          version: detail.version,
           status: String(detail.status),
           noticeTitle: detail.noticeTitle,
           noticeType: detail.noticeType,

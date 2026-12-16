@@ -501,7 +501,7 @@ export default {
         .then(async () => {
           await deleteFile(row.filePath)
           await this.fetchList()
-          Message.success('删除成功')
+          Message.success('已提交删除')
         })
         .catch(() => {
         })

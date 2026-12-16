@@ -220,6 +220,7 @@ export default {
         const detail = await getWhitelistDetail(row.id)
         this.form = {
           id: detail.id,
+          version: detail.version,
           requestMethod: detail.requestMethod,
           requestUri: detail.requestUri,
           description: detail.description,
