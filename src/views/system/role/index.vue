@@ -259,6 +259,9 @@
           </el-select>
         </el-form-item>
         <el-form-item v-if="dataScopeForm.dataScope === '2'" label="数据权限">
+          <div v-if="dataScopeForm.deptCheckStrictly === 1">
+            父子联动时，半选的上级部门也会授权其直属人员，未选中的下级部门不包含在内。
+          </div>
           <div class="data-scope-box">
             <div class="data-scope-toolbar">
               <el-checkbox v-model="dataScopeExpandAll" @change="handleExpandChange">展开/折叠</el-checkbox>
@@ -749,8 +752,8 @@ export default {
         this.deptChecked = data.checkedKeys || []
         this.dataScopeForm = {
           id: row.id,
-          dataScope: row.dataScope || '1',
-          deptCheckStrictly: row.deptCheckStrictly == null ? 1 : row.deptCheckStrictly
+          dataScope: data.dataScope,
+          deptCheckStrictly: data.deptCheckStrictly == null ? 1 : data.deptCheckStrictly
         }
         this.dataScopeExpandAll = true
         this.dataScopeDialogVisible = true

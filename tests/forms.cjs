@@ -21,9 +21,10 @@ function load(file, deps = {}) {
 async function userForm() {
   const saved = []
   const component = load('views/system/user/index.vue', {
+    '@/utils/permCode': {PERMS: {role: {grant: 'grant', list: 'list'}}},
     '@/api/user': {
       getUserDetail: async () => ({id: '10', deptId: '1', deptName: '研发',
-        roleList: [{id: '1', status: '0'}, {id: '2', status: '1'}]}),
+        revocableRoleIds: ['1'], roleList: [{id: '1', status: '0'}, {id: '2', status: '1'}]}),
       updateUser: async data => saved.push(data)
     }
   })
@@ -31,12 +32,30 @@ async function userForm() {
     $refs: {formRef: {validate: done => done(true)}}}
   await vm.handleEdit({id: '10'})
   assert.deepEqual(vm.form.roleIds, ['1', '2'])
+  vm.$store = {state: {permission: {permissions: ['revoke']}}}
+  await component.methods.fetchRoles.call(vm)
+  assert.deepEqual(vm.roleOptions, [])
+  const roles = component.computed.availableRoles.call(vm)
+  assert.deepEqual(roles.map(role => role.locked), [false, true])
+  assert.equal(component.computed.canChangeRoles.call({availableRoles: roles}), true)
+  assert.equal(component.computed.canChangeRoles.call({availableRoles: [roles[1]]}), false)
   vm.form.nickname = '新昵称'
   vm.submitForm()
   assert.equal('roleIds' in saved[0], false)
-  vm.form.roleIds.push('3')
+  vm.availableRoles = roles
+  vm.$message = {warning() {}}
+  vm.changeRoles(['1'])
+  assert.deepEqual(vm.form.roleIds, ['1', '2'])
+  vm.changeRoles(['2'])
   vm.submitForm()
-  assert.deepEqual(saved[1].roleIds, ['1', '2', '3'])
+  assert.deepEqual(saved[1].roleIds, ['2'])
+  vm.revocableRoleIds = []
+  vm.roleOptions = [{id: '3'}]
+  vm.availableRoles = component.computed.availableRoles.call(vm)
+  assert.deepEqual(vm.availableRoles.filter(role => !role.locked).map(role => role.id), ['3'])
+  vm.changeRoles(['1', '2', '3'])
+  vm.submitForm()
+  assert.deepEqual(saved[2].roleIds, ['1', '2', '3'])
 }
 
 userForm().then(() => console.log('User form check passed'))

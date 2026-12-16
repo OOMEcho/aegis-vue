@@ -20,11 +20,8 @@ const instance = axios.create({
 })
 
 // ========== 刷新 Token 相关 ==========
-let isRefreshing = false
-// 待重放的请求队列（refresh 成功后统一重放）
-let retryQueue = []
-// 全局变量，控制是否已提示过登录过期
-let hasShownLoginExpired = false
+let refreshTask
+let expiringSession
 let lastErrorMessage = ''
 let lastErrorTime = 0
 
@@ -42,6 +39,27 @@ const refreshTokenRequest = () => {
   })
 }
 
+async function expireSession(sessionId) {
+  if (sessionId !== store.state.auth.sessionId || sessionId === expiringSession) return
+  expiringSession = sessionId
+  Message.warning('登录已过期，请重新登录')
+  await clearAuthState()
+  await router.push('/login')
+}
+
+function refreshOnce(sessionId) {
+  if (refreshTask && refreshTask.sessionId === sessionId) return refreshTask.promise
+  const task = {sessionId}
+  task.promise = refreshTokenRequest().then(token => {
+    if (!token || sessionId !== store.state.auth.sessionId) throw new Error('登录状态已变化')
+    return store.dispatch('auth/saveToken', token)
+  }).finally(() => {
+    if (refreshTask === task) refreshTask = null
+  })
+  refreshTask = task
+  return task.promise
+}
+
 // ========== 请求拦截器 ==========
 instance.interceptors.request.use(config => {
   NProgress.start()
@@ -50,7 +68,13 @@ instance.interceptors.request.use(config => {
     config.params = {...config.params, _t: Date.now()}
   }
 
-  const token = store.state.auth.accessToken
+  const {sessionId, accessToken: token} = store.state.auth
+  if (config.__retried && config.__sessionId !== sessionId) {
+    NProgress.done()
+    return Promise.reject(new Error('登录状态已变化'))
+  }
+  config.__sessionId = sessionId
+  config.__sentToken = token
   if (token) {
     config.headers['Authorization'] = `Bearer ${token}`
   }
@@ -95,101 +119,24 @@ instance.interceptors.response.use(async response => {
   }
   const {code, data, message} = payload
 
-  if (code === 406) {
-    if (!hasShownLoginExpired) {
-      hasShownLoginExpired = true
-      Message.warning('登录已过期，请重新登录')
-
-      // 清理登录状态
-      await clearAuthState()
-      await router.push('/login')
-
-      // 一段时间后解锁
-      setTimeout(() => {
-        hasShownLoginExpired = false
-      }, 3000)
+  const config = response.config
+  const sessionId = config.__sessionId
+  if (code === 401 || code === 406) {
+    if (sessionId !== store.state.auth.sessionId) throw new Error('登录状态已变化')
+    if (code === 406 || config.__isRefreshRequest || config.__retried) {
+      await expireSession(sessionId)
+      throw new Error('登录过期')
     }
-    return Promise.reject(new Error('登录过期'))
-  }
-
-  // access token 过期，尝试刷新并重放请求
-  if (code === 401) {
-    const originalRequest = response.config
-
-    // 如果是刷新接口自身返回401，直接登出
-    if (originalRequest.__isRefreshRequest) {
-      if (!hasShownLoginExpired) {
-        hasShownLoginExpired = true
-        Message.warning('登录已过期，请重新登录')
-        await clearAuthState()
-        await router.push('/login')
-        setTimeout(() => {
-          hasShownLoginExpired = false
-        }, 3000)
-      }
-      return Promise.reject(new Error('刷新Token过期'))
-    }
-
-    if (!isRefreshing) {
-      isRefreshing = true
+    // 迟到的旧请求直接使用已轮换的凭证，避免重复刷新。
+    if (config.__sentToken === store.state.auth.accessToken) {
       try {
-        const newAccessToken = await refreshTokenRequest()
-        if (!newAccessToken) {
-          throw new Error('刷新 Token 失败')
-        }
-
-        await store.dispatch('auth/saveToken', newAccessToken)
-
-        // 正确处理队列中的请求（成功场景）
-        const latestToken = store.state.auth.accessToken
-        retryQueue.forEach(({resolve, config}) => {
-          resolve(instance({
-            ...config,
-            headers: {
-              ...config.headers,
-              Authorization: `Bearer ${latestToken}`
-            }
-          }))
-        })
-        retryQueue = []
-
-        // 重试当前请求
-        return instance({
-          ...originalRequest,
-          headers: {
-            ...originalRequest.headers,
-            Authorization: `Bearer ${newAccessToken}`
-          }
-        })
-      } catch (err) {
-        // 正确拒绝队列中的请求（失败场景）
-        retryQueue.forEach(({reject}) => reject(err))
-        retryQueue = []
-
-        if (!hasShownLoginExpired) {
-          hasShownLoginExpired = true
-          Message.warning('登录已过期，请重新登录')
-          await clearAuthState()
-          await router.push('/login')
-          setTimeout(() => {
-            hasShownLoginExpired = false
-          }, 3000)
-        }
-
-        return Promise.reject(err)
-      } finally {
-        isRefreshing = false
+        await refreshOnce(sessionId)
+      } catch (error) {
+        await expireSession(sessionId)
+        throw error
       }
     }
-
-    // 队列中存储 resolve、reject 和原始配置
-    return new Promise((resolve, reject) => {
-      retryQueue.push({
-        resolve,
-        reject,
-        config: originalRequest
-      })
-    })
+    return instance({...config, __retried: true})
   }
 
   if (code !== 200) {

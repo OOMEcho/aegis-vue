@@ -104,6 +104,7 @@
         </el-form-item>
         <el-form-item label="URI" prop="requestUri">
           <el-input v-model="form.requestUri" placeholder="请输入URI"/>
+          <div>白名单优先。资源先匹配最具体的路径，同一路径优先匹配指定方法。</div>
         </el-form-item>
         <el-form-item label="权限编码" prop="permCode">
           <el-input
@@ -325,6 +326,7 @@ export default {
       this.dialogTitle = '编辑资源'
       try {
         const detail = await getResourceDetail(row.id)
+        this.originalRule = detail
         this.form = {
           id: detail.id,
           requestMethod: detail.requestMethod,
@@ -374,6 +376,15 @@ export default {
         }
         try {
           if (this.form.id) {
+            const old = this.originalRule
+            if (old.status === '0' && (this.form.status !== '0' || this.form.requestUri !== old.requestUri ||
+              this.form.requestMethod !== old.requestMethod)) {
+              const confirmed = await this.$confirm(
+                `修改后，若没有其他规则匹配原接口 ${old.requestMethod} ${old.requestUri}，所有已登录用户都能访问。确认继续吗？`,
+                '访问范围可能变化', {type: 'warning'}
+              ).then(() => true, () => false)
+              if (!confirmed) return
+            }
             await updateResource(this.form)
             Message.success('修改成功')
           } else {
@@ -388,7 +399,7 @@ export default {
       })
     },
     handleDelete(row) {
-      this.$confirm(`确认删除资源 ${row.requestUri} 吗？`, '提示', {type: 'warning'})
+      this.$confirm(`删除 ${row.requestMethod} ${row.requestUri} 后，若没有其他匹配规则，所有已登录用户都能访问。确认删除吗？`, '提示', {type: 'warning'})
         .then(async () => {
           await deleteResource(row.id)
           Message.success('删除成功')

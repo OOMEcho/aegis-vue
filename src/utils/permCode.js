@@ -13,6 +13,8 @@ export const PERMS = Object.freeze({
   // 角色管理
   role: {
     page: 'system:role:page',
+    list: 'system:role:list',
+    grant: 'system:role:selectAll',
     revoke: 'system:role:cancel',
     revokeAll: 'system:role:cancelAll',
     add: 'system:role:add:btn',

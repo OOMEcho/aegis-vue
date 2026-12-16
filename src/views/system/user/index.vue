@@ -225,10 +225,8 @@
               slot="reference"
               v-model="deptFormLabel"
               placeholder="请选择部门"
-              clearable
               readonly
-              suffix-icon="el-icon-arrow-down"
-              @clear="clearDeptForm"/>
+              suffix-icon="el-icon-arrow-down"/>
           </el-popover>
         </el-form-item>
         <el-form-item label="用户名" prop="username">
@@ -263,7 +261,8 @@
           </el-select>
         </el-form-item>
         <el-form-item label="角色" prop="roleIds">
-          <el-select v-model="form.roleIds" placeholder="请选择角色" multiple :disabled="!roleOptions.length">
+          <el-select :value="form.roleIds" placeholder="请选择角色" multiple
+                     :disabled="!canChangeRoles" @input="changeRoles">
             <el-option
               v-for="role in availableRoles"
               :key="role.id"
@@ -318,6 +317,7 @@ export default {
       roleOptions: [],
       originalRoleIds: [],
       boundRoles: [],
+      revocableRoleIds: [],
       deptTreeData: [],
       deptTreeLoading: false,
       deptTreeProps: {
@@ -334,6 +334,7 @@ export default {
       dialogTitle: '',
       form: this.getDefaultForm(),
       rules: {
+        deptId: [{required: true, message: '请选择部门', trigger: 'change'}],
         username: [{required: true, message: '请输入用户名', trigger: 'blur'}, {
           validator: (rule, value, done) => done(this.form.id || (value && value.length >= 6 && value.length <= 20)
             ? undefined : new Error('用户名长度必须在6到20个字符之间')), trigger: 'blur'
@@ -346,12 +347,14 @@ export default {
     }
   },
   computed: {
+    canChangeRoles() {
+      return this.availableRoles.some(role => !role.locked)
+    },
     availableRoles() {
-      const candidates = new Map(this.roleOptions.filter(role => role.status !== '1').map(role => [role.id, role]))
-      const permissions = this.$store.state.permission.permissions
-      const canRevoke = permissions.includes(PERMS.role.revoke) || permissions.includes(PERMS.role.revokeAll)
+      const candidates = new Map(this.roleOptions.map(role => [role.id, role]))
+      const revocable = new Set(this.revocableRoleIds)
       for (const role of this.boundRoles) {
-        const locked = role.status === '1' || !canRevoke || !candidates.has(role.id)
+        const locked = !revocable.has(role.id)
         candidates.set(role.id, {...role, locked})
       }
       return Array.from(candidates.values())
@@ -361,7 +364,6 @@ export default {
     this.loadDictOptions('DATA_STATUS')
     this.loadDictOptions('USER_GENDER')
     this.fetchList()
-    this.fetchRoles()
     this.fetchDeptTree()
   },
   watch: {
@@ -407,10 +409,27 @@ export default {
         this.loading = false
       }
     },
+    changeRoles(ids) {
+      // Element UI 的标签关闭按钮不会检查选项的 disabled 属性。
+      if (this.availableRoles.some(role => role.locked && !ids.includes(role.id))) {
+        this.$message.warning('不能取消该角色')
+        return
+      }
+      this.form.roleIds = ids
+    },
     async fetchRoles() {
       try {
-        const data = await getRolePageList({pageNum: 1, pageSize: 1000})
-        this.roleOptions = data.records || []
+        this.roleOptions = []
+        const permissions = this.$store.state.permission.permissions
+        if (!permissions.includes(PERMS.role.grant) || !permissions.includes(PERMS.role.list)) return
+        const roles = []
+        let pageNum = 1
+        let data
+        do {
+          data = await getRolePageList({pageNum: pageNum++, pageSize: 200, assignableOnly: true})
+          roles.push(...data.records)
+        } while (data.hasNext && data.records.length)
+        this.roleOptions = roles
       } catch (error) {
         console.error(error)
       }
@@ -464,6 +483,8 @@ export default {
     handleAdd() {
       this.dialogTitle = '新增用户'
       this.boundRoles = []
+      this.revocableRoleIds = []
+      this.fetchRoles()
       this.form = this.getDefaultForm()
       this.deptFormLabel = ''
       this.deptFormFilter = ''
@@ -481,8 +502,9 @@ export default {
     async handleEdit(row) {
       this.dialogTitle = '编辑用户'
       try {
-        const detail = await getUserDetail(row.id)
+        const [detail] = await Promise.all([getUserDetail(row.id), this.fetchRoles()])
         this.boundRoles = detail.roleList || []
+        this.revocableRoleIds = detail.revocableRoleIds || []
         const roleIds = (detail.roleList || []).map(item => item.id)
         this.originalRoleIds = roleIds.slice()
         this.form = {
@@ -544,17 +566,6 @@ export default {
       })
       this.queryParams.pageNum = 1
       this.fetchList()
-    },
-    clearDeptForm() {
-      this.form.deptId = null
-      this.deptFormLabel = ''
-      this.deptFormFilter = ''
-      this.deptFormPopoverVisible = false
-      this.$nextTick(() => {
-        if (this.$refs.deptFormTree) {
-          this.$refs.deptFormTree.setCurrentKey(null)
-        }
-      })
     },
     syncDeptQueryLabel() {
       if (!this.queryParams.deptId) {
