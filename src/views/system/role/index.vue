@@ -150,7 +150,7 @@
       </div>
     </el-dialog>
 
-    <el-dialog title="权限配置" :visible.sync="permDialogVisible" width="680px">
+    <el-dialog :title="'权限配置 - ' + permTarget.name" :visible.sync="permDialogVisible" width="680px">
       <div class="perm-dialog">
         <div class="perm-toolbar">
           <el-input
@@ -243,7 +243,7 @@
       </div>
       <div slot="footer" class="dialog-footer">
         <el-button @click="permDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="saveRolePermissions">保存</el-button>
+        <el-button type="primary" :loading="permSaving" @click="saveRolePermissions">保存</el-button>
       </div>
     </el-dialog>
 
@@ -500,7 +500,9 @@ export default {
       permChecked: [],
       permKeyword: '',
       permCollapseActive: ['M'],
-      currentRoleId: null,
+      permTarget: {},
+      permRequestId: 0,
+      permSaving: false,
       dataScopeDialogVisible: false,
       deptTreeData: [],
       deptChecked: [],
@@ -704,10 +706,12 @@ export default {
         })
     },
     handleStatus(row) {
-      const actionText = row.status === '0' ? '停用' : '启用'
+      const {id, version} = row
+      const status = row.status === '0' ? '1' : '0'
+      const actionText = status === '1' ? '停用' : '启用'
       this.$confirm(`确认${actionText}角色 ${row.roleName} 吗？`, '提示', {type: 'warning'})
         .then(async () => {
-          await updateRoleStatus(row.id)
+          await updateRoleStatus(id, {status, version})
           Message.success('操作成功')
           this.fetchList()
         })
@@ -715,9 +719,14 @@ export default {
         })
     },
     async openPermDialog(row) {
-      this.currentRoleId = row.id
+      if (this.permSaving) return
+      const requestId = ++this.permRequestId
+      const target = {id: row.id, name: row.roleName}
       try {
-        this.permChecked = await getRolePermissions(row.id)
+        const checked = await getRolePermissions(target.id)
+        if (requestId !== this.permRequestId) return
+        this.permTarget = target
+        this.permChecked = checked
         this.permKeyword = ''
         this.permCollapseActive = ['M']
         this.permDialogVisible = true
@@ -726,12 +735,16 @@ export default {
       }
     },
     async saveRolePermissions() {
+      if (this.permSaving) return
+      this.permSaving = true
       try {
-        await assignRolePermissions(this.currentRoleId, this.permChecked)
+        await assignRolePermissions(this.permTarget.id, this.permChecked)
         Message.success('权限配置成功')
         this.permDialogVisible = false
       } catch (error) {
         console.error(error)
+      } finally {
+        this.permSaving = false
       }
     },
     selectPermGroup(type) {

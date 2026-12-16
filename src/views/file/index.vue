@@ -284,7 +284,7 @@ export default {
         contentType: response.contentType || file.type || 'application/octet-stream'
       })
     },
-    addFailedUpload(file, reason, mode = 'normal', directory = this.uploadDirectory) {
+    addFailedUpload(file, reason, mode, directory, platform) {
       if (!file) {
         return
       }
@@ -296,7 +296,7 @@ export default {
         uid,
         name: file.name,
         file,
-        platform: this.uploadPlatform,
+        platform,
         directory,
         mode,
         retrying: false,
@@ -304,8 +304,9 @@ export default {
       })
     },
     async handleSingleUpload(option) {
+      const {uploadPlatform, uploadDirectory} = this
       try {
-        const record = await this.uploadOneFile(option.file, this.uploadPlatform, this.uploadDirectory)
+        const record = await this.uploadOneFile(option.file, uploadPlatform, uploadDirectory)
         if (record) {
           await this.fetchList()
           Message.success('上传成功')
@@ -316,18 +317,19 @@ export default {
       } catch (error) {
         console.error(error)
         Message.error(`上传失败：${option.file?.name || ''}`)
-        this.addFailedUpload(option.file, '单文件上传失败', 'normal')
+        this.addFailedUpload(option.file, '单文件上传失败', 'normal', uploadDirectory, uploadPlatform)
         if (option.onError) {
           option.onError(error)
         }
       }
     },
     async handlePresignedUpload(option) {
+      const directory = this.uploadDirectory
       try {
         if (this.uploadPlatform) {
           Message.warning('预签名上传使用系统默认存储平台，已忽略当前手动平台选择')
         }
-        const record = await this.uploadOneFileByPresigned(option.file, this.uploadDirectory)
+        const record = await this.uploadOneFileByPresigned(option.file, directory)
         if (record) {
           await this.fetchList()
           Message.success('预签名上传成功')
@@ -338,7 +340,7 @@ export default {
       } catch (error) {
         console.error(error)
         Message.error(error?.message || `预签名上传失败：${option.file?.name || ''}`)
-        this.addFailedUpload(option.file, '预签名上传失败', 'presigned')
+        this.addFailedUpload(option.file, '预签名上传失败', 'presigned', directory)
         if (option.onError) {
           option.onError(error)
         }

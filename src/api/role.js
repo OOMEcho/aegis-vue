@@ -180,7 +180,8 @@ export function updateRoleDataScope(data) {
 /**
  * 修改角色状态
  * @param {number} id 角色ID
+ * @param {Object} data 目标状态及版本号
  */
-export function updateRoleStatus(id) {
-  return putRequest(`/role/updateStatus/${id}`)
+export function updateRoleStatus(id, data) {
+  return putRequest(`/role/updateStatus/${id}`, data)
 }

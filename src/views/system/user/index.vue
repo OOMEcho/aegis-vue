@@ -650,10 +650,12 @@ export default {
         })
     },
     handleStatus(row) {
-      const actionText = row.status === '0' ? '停用' : '启用'
+      const {id, version} = row
+      const status = row.status === '0' ? '1' : '0'
+      const actionText = status === '1' ? '停用' : '启用'
       this.$confirm(`确认${actionText}用户 ${row.username} 吗？`, '提示', {type: 'warning'})
         .then(async () => {
-          await updateUserStatus(row.id)
+          await updateUserStatus(id, {status, version})
           Message.success('操作成功')
           this.fetchList()
         })

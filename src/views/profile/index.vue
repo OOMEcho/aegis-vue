@@ -147,7 +147,20 @@ export default {
   watch: {
     userInfo: {
       immediate: true,
-      handler(info) {
+      handler(info, previous) {
+        // 头像更新只推进本次上传产生的版本，保留未保存的资料。
+        if (previous && info.username === previous.username && info.avatar !== previous.avatar) {
+          const fields = ['nickname', 'email', 'phone', 'sex']
+          const dirty = fields.some(key => this.profileForm[key] !== (previous[key] || (key === 'sex' ? '0' : '')))
+          if (dirty) {
+            if (info.version === this.profileForm.version + 1 && fields.every(key => info[key] === previous[key])) {
+              this.profileForm.version = info.version
+            } else {
+              Message.warning('个人资料已发生其他变更，请保留填写内容并刷新后重试')
+            }
+            return
+          }
+        }
         this.profileForm = {
           version: info.version,
           username: info.username || '',

@@ -179,7 +179,7 @@
       </div>
     </el-dialog>
 
-    <el-dialog title="权限配置" :visible.sync="permDialogVisible" width="680px">
+    <el-dialog :title="'权限配置 - ' + permTarget.name" :visible.sync="permDialogVisible" width="680px">
       <div class="perm-dialog">
         <div class="perm-toolbar">
           <el-input
@@ -218,7 +218,7 @@
       </div>
       <div slot="footer" class="dialog-footer">
         <el-button @click="permDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="saveMenuPermissions">保存</el-button>
+        <el-button type="primary" :loading="permSaving" @click="saveMenuPermissions">保存</el-button>
       </div>
     </el-dialog>
 
@@ -337,7 +337,9 @@ export default {
       permOptions: [],
       permChecked: [],
       permKeyword: '',
-      currentMenuId: null,
+      permTarget: {},
+      permRequestId: 0,
+      permSaving: false,
       iconDialogVisible: false,
       iconKeyword: '',
       iconOptions: [],
@@ -571,9 +573,14 @@ export default {
         })
     },
     async openPermDialog(row) {
-      this.currentMenuId = row.id
+      if (this.permSaving) return
+      const requestId = ++this.permRequestId
+      const target = {id: row.id, name: row.menuName}
       try {
-        this.permChecked = await getMenuPermissions(row.id)
+        const checked = await getMenuPermissions(target.id)
+        if (requestId !== this.permRequestId) return
+        this.permTarget = target
+        this.permChecked = checked
         this.permKeyword = ''
         this.permDialogVisible = true
       } catch (error) {
@@ -581,12 +588,16 @@ export default {
       }
     },
     async saveMenuPermissions() {
+      if (this.permSaving) return
+      this.permSaving = true
       try {
-        await assignMenuPermissions(this.currentMenuId, this.permChecked)
+        await assignMenuPermissions(this.permTarget.id, this.permChecked)
         Message.success('权限配置成功')
         this.permDialogVisible = false
       } catch (error) {
         console.error(error)
+      } finally {
+        this.permSaving = false
       }
     },
     selectAllPerms() {

@@ -5,7 +5,7 @@ const path = require('node:path')
 const {parseComponent} = require('vue-template-compiler')
 const {transformSync} = require('@babel/core')
 
-function load(file, deps = {}) {
+function load(file, deps = {}, logger = console) {
   const source = fs.readFileSync(path.join(__dirname, '../src', file), 'utf8')
   const script = file.endsWith('.vue') ? parseComponent(source).script.content : source
   const {code} = transformSync(script, {
@@ -14,7 +14,7 @@ function load(file, deps = {}) {
   const exp = {}
   const Message = {success() {}, warning() {}, error() {}}
   const imports = {'element-ui': {Message}, ...deps}
-  new Function('exports', 'require', code)(exp, id => imports[id] || {})
+  new Function('exports', 'require', 'console', code)(exp, id => imports[id] || {}, logger)
   return exp.default || exp
 }
 
@@ -148,5 +148,95 @@ async function menuPaths() {
   assert.equal(updates, 1)
 }
 
-Promise.all([userForm(), files(), dictionaries(), menuPaths()]).then(() => console.log('4 form checks passed'))
+async function statusChanges() {
+  for (const type of ['role', 'user']) {
+    const requests = []
+    const api = load(`api/${type}.js`, {'@/utils/request': {
+      putRequest: (...args) => requests.push(args)
+    }})
+    const component = load(`views/system/${type}/index.vue`, {[`@/api/${type}`]: api})
+    const vm = {...component.methods, $confirm: () => Promise.resolve(), fetchList() {}}
+    const row = {id: '12', status: '0', version: 3}
+    vm.handleStatus(row)
+    row.status = '1'
+    row.version = 4
+    vm.handleStatus(row)
+    await Promise.resolve()
+    assert.deepEqual(requests, [
+      [`/${type}/updateStatus/12`, {status: '1', version: 3}],
+      [`/${type}/updateStatus/12`, {status: '0', version: 4}]
+    ])
+  }
+}
+
+async function permissionDialogs() {
+  for (const name of ['Role', 'Menu']) {
+    const type = name.toLowerCase()
+    const replies = {}
+    const saved = []
+    const component = load(`views/system/${type}/index.vue`, {
+      [`@/api/${type}`]: {
+        [`get${name}Permissions`]: id => new Promise(resolve => { replies[id] = resolve }),
+        [`assign${name}Permissions`]: async (...args) => saved.push(args)
+      }
+    })
+    const vm = {...component.methods, permRequestId: 0}
+    const first = vm.openPermDialog({id: '1'})
+    const second = vm.openPermDialog({id: '2', [type + 'Name']: '第二项'})
+    replies['2'](['second'])
+    await second
+    replies['1'](['first'])
+    await first
+    assert.deepEqual(vm.permTarget, {id: '2', name: '第二项'})
+    const save = () => vm[`save${name}Permissions`]()
+    await Promise.all([save(), save()])
+    assert.deepEqual(saved, [['2', ['second']]])
+    assert.equal(vm.permSaving, false)
+  }
+}
+
+async function retryDestination() {
+  const failure = new Error('模拟上传失败')
+  const component = load('views/file/index.vue', {}, {error: error => assert.equal(error, failure)})
+  for (const mode of ['normal', 'presigned']) {
+    const vm = {...component.methods, failedUploads: [], uploadPlatform: 'LOCAL', uploadDirectory: 'one',
+      fetchList() {}}
+    const upload = mode === 'normal' ? 'uploadOneFile' : 'uploadOneFileByPresigned'
+    const start = mode === 'normal' ? 'handleSingleUpload' : 'handlePresignedUpload'
+    const file = {uid: 1, name: 'test.png'}
+    let reject
+    vm[upload] = () => new Promise((resolve, fail) => { reject = fail })
+    const request = vm[start]({file})
+    vm.uploadPlatform = 'MINIO'
+    vm.uploadDirectory = 'two'
+    reject(failure)
+    await request
+    let retried
+    vm[upload] = async (...args) => {
+      retried = args
+      return {id: '1'}
+    }
+    await vm.retryFailed(vm.failedUploads[0])
+    assert.deepEqual(retried, mode === 'normal' ? [file, 'LOCAL', 'one'] : [file, 'one'])
+  }
+}
+
+function avatarRefresh() {
+  const watch = load('views/profile/index.vue').watch.userInfo.handler
+  const vm = {}
+  const info = {username: 'tester', nickname: '原昵称', version: 1}
+  watch.call(vm, info)
+  vm.profileForm.nickname = '未保存'
+  const updated = {...info, avatar: 'avatar.png', version: 2}
+  watch.call(vm, updated, info)
+  assert.equal(vm.profileForm.nickname, '未保存')
+  assert.equal(vm.profileForm.version, 2)
+  watch.call(vm, {...updated, avatar: 'new.png', version: 4, email: 'new@example.org'}, updated)
+  assert.equal(vm.profileForm.nickname, '未保存')
+  assert.equal(vm.profileForm.version, 2)
+}
+
+Promise.all([userForm(), files(), dictionaries(), menuPaths(), statusChanges(), permissionDialogs(),
+  retryDestination(), avatarRefresh()])
+  .then(() => console.log('8 form checks passed'))
   .catch(error => { console.error(error); process.exitCode = 1 })

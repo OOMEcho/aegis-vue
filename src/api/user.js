@@ -104,7 +104,8 @@ export function updateUser(data) {
 /**
  * 修改用户状态
  * @param {number} id 用户ID
+ * @param {Object} data 目标状态及版本号
  */
-export function updateUserStatus(id) {
-  return putRequest(`/user/updateStatus/${id}`)
+export function updateUserStatus(id, data) {
+  return putRequest(`/user/updateStatus/${id}`, data)
 }
