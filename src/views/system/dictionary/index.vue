@@ -63,14 +63,6 @@
                   class="action-icon is-primary"
                   @click="handleEdit(scope.row)"/>
               </el-tooltip>
-              <el-tooltip v-if="hasPerm(PERMS.dict.delete)" content="删除" placement="top" popper-class="action-tooltip">
-                <el-button
-                  type="text"
-                  size="small"
-                  icon="Delete"
-                  class="action-icon is-danger"
-                  @click="handleDelete(scope.row)"/>
-              </el-tooltip>
             </div>
           </template>
         </el-table-column>
@@ -90,18 +82,19 @@
     </el-card>
 
     <el-dialog :title="dialogTitle" v-model="dialogVisible" width="520px">
+      <el-alert type="info" :closable="false" title="类型和键值保存后不可更改。停用后不再提供选择，历史记录仍显示原标签。"/>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
         <el-form-item label="字典名称" prop="dictName">
           <el-input v-model="form.dictName" placeholder="请输入字典名称"/>
         </el-form-item>
         <el-form-item label="字典类型" prop="dictType">
-          <el-input v-model="form.dictType" placeholder="请输入字典类型"/>
+          <el-input v-model="form.dictType" :disabled="!!form.id" placeholder="请输入字典类型"/>
         </el-form-item>
         <el-form-item label="字典标签" prop="dictLabel">
           <el-input v-model="form.dictLabel" placeholder="请输入字典标签"/>
         </el-form-item>
         <el-form-item label="字典键值" prop="dictValue">
-          <el-input v-model="form.dictValue" placeholder="请输入字典键值"/>
+          <el-input v-model="form.dictValue" :disabled="!!form.id" placeholder="请输入字典键值"/>
         </el-form-item>
         <el-form-item label="排序" prop="dictSort">
           <el-input-number v-model="form.dictSort" :min="0"/>
@@ -133,13 +126,13 @@
 import { ref, reactive, nextTick } from 'vue'
 import {
   addDictionary,
-  deleteDictionary,
   getDictionaryPageList,
   updateDictionary
 } from '@/api/dictionary'
 import { PERMS } from '@/utils/permCode'
 import { usePermission } from '@/composables/usePermission'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { invalidateDict } from '@/utils/dict'
+import { ElMessage } from 'element-plus'
 import { useDict } from '@/composables/useDict'
 import type { FormInstance } from 'element-plus'
 
@@ -164,6 +157,7 @@ const formRef = ref<FormInstance>()
 function getDefaultForm() {
   return {
     id: null as number | null,
+    version: undefined as number | undefined,
     dictName: '',
     dictType: '',
     dictLabel: '',
@@ -233,6 +227,7 @@ function handleEdit(row: any) {
   dialogTitle.value = '编辑字典'
   Object.assign(form, {
     id: row.id,
+    version: row.version,
     dictName: row.dictName,
     dictType: row.dictType,
     dictLabel: row.dictLabel,
@@ -258,23 +253,13 @@ function submitForm() {
         await addDictionary(form)
         ElMessage.success('新增成功')
       }
+      invalidateDict(form.dictType)
       dialogVisible.value = false
       fetchList()
     } catch (error) {
       console.error(error)
     }
   })
-}
-
-function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除字典 ${row.dictName} 吗？`, '提示', { type: 'warning' })
-    .then(async () => {
-      await deleteDictionary(row.id)
-      ElMessage.success('删除成功')
-      fetchList()
-    })
-    .catch(() => {
-    })
 }
 
 function statusTagType(value: string) {

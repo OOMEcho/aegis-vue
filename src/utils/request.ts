@@ -4,6 +4,7 @@ import 'nprogress/nprogress.css'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { usePermissionStore } from '@/stores/permission'
+import { syncPermissions } from '@/router/permissions'
 import router, { resetRouter } from '@/router'
 
 // 基础配置
@@ -21,28 +22,44 @@ const instance = axios.create({
 })
 
 // ========== 刷新 Token 相关 ==========
-let isRefreshing = false
-let retryQueue: Array<{
-  resolve: (value: any) => void
-  reject: (reason?: unknown) => void
-  config: any
-}> = []
-let hasShownLoginExpired = false
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    __sessionId?: number
+    __sentToken?: string
+    __retried?: boolean
+    __isRefreshRequest?: boolean
+  }
+}
+
+let refreshTask: { sessionId: number; promise: Promise<void> } | undefined
+let expiringSession: number | undefined
 let lastErrorMessage = ''
 let lastErrorTime = 0
 
-const clearAuthState = async () => {
-  const authStore = useAuthStore()
-  const permissionStore = usePermissionStore()
-  authStore.clearToken()
-  permissionStore.reset()
+async function expireSession(sessionId: number) {
+  const auth = useAuthStore()
+  if (auth.sessionId !== sessionId || expiringSession === sessionId) return
+  expiringSession = sessionId
+  ElMessage.warning('登录已过期，请重新登录')
+  auth.clearToken()
+  usePermissionStore().reset()
   resetRouter()
+  await router.push('/login')
 }
 
-const refreshTokenRequest = () => {
-  return instance.get('/profile/refreshToken', {
+function refreshOnce(sessionId: number) {
+  if (refreshTask?.sessionId === sessionId) return refreshTask.promise
+  const promise = instance.get<unknown, string>('/profile/refreshToken', {
     __isRefreshRequest: true
-  } as any)
+  }).then(token => {
+    const auth = useAuthStore()
+    if (!token || auth.sessionId !== sessionId) throw new Error('登录状态已变化')
+    auth.saveToken(token)
+  }).finally(() => {
+    if (refreshTask?.promise === promise) refreshTask = undefined
+  })
+  refreshTask = { sessionId, promise }
+  return promise
 }
 
 // ========== 请求拦截器 ==========
@@ -53,8 +70,13 @@ instance.interceptors.request.use(config => {
     config.params = { ...config.params, _t: Date.now() }
   }
 
-  const authStore = useAuthStore()
-  const token = authStore.accessToken
+  const { sessionId, accessToken: token } = useAuthStore()
+  if (config.__retried && config.__sessionId !== sessionId) {
+    NProgress.done()
+    throw new Error('登录状态已变化')
+  }
+  config.__sessionId = sessionId
+  config.__sentToken = token
   if (token) {
     config.headers['Authorization'] = `Bearer ${token}`
   }
@@ -99,81 +121,28 @@ instance.interceptors.response.use(async response => {
   }
   const { code, data, message } = payload
 
-  if (code === 406) {
-    if (!hasShownLoginExpired) {
-      hasShownLoginExpired = true
-      ElMessage.warning('登录已过期，请重新登录')
-      await clearAuthState()
-      await router.push('/login')
-      setTimeout(() => { hasShownLoginExpired = false }, 3000)
+  const config = response.config
+  const auth = useAuthStore()
+  const sessionId = config.__sessionId
+  if (code === 401 || code === 406) {
+    if (sessionId !== auth.sessionId) throw new Error('登录状态已变化')
+    if (code === 406 || config.__isRefreshRequest || config.__retried) {
+      await expireSession(sessionId)
+      throw new Error('登录过期')
     }
-    return Promise.reject(new Error('登录过期'))
-  }
-
-  if (code === 401) {
-    const originalRequest = response.config as any
-
-    if (originalRequest.__isRefreshRequest) {
-      if (!hasShownLoginExpired) {
-        hasShownLoginExpired = true
-        ElMessage.warning('登录已过期，请重新登录')
-        await clearAuthState()
-        await router.push('/login')
-        setTimeout(() => { hasShownLoginExpired = false }, 3000)
-      }
-      return Promise.reject(new Error('刷新Token过期'))
-    }
-
-    if (!isRefreshing) {
-      isRefreshing = true
+    if (config.__sentToken === auth.accessToken) {
       try {
-        const newAccessToken = await refreshTokenRequest()
-        if (!newAccessToken) {
-          throw new Error('刷新 Token 失败')
-        }
-
-        const authStore = useAuthStore()
-        authStore.saveToken(newAccessToken as unknown as string)
-
-        const latestToken = authStore.accessToken
-        retryQueue.forEach(({ resolve, config }) => {
-          resolve(instance({
-            ...config,
-            headers: {
-              ...(config.headers as Record<string, string> || {}),
-              Authorization: `Bearer ${latestToken}`
-            }
-          }))
-        })
-        retryQueue = []
-
-        return instance({
-          ...originalRequest,
-          headers: {
-            ...(originalRequest.headers as Record<string, string> || {}),
-            Authorization: `Bearer ${newAccessToken}`
-          }
-        })
-      } catch (err) {
-        retryQueue.forEach(({ reject }) => reject(err))
-        retryQueue = []
-
-        if (!hasShownLoginExpired) {
-          hasShownLoginExpired = true
-          ElMessage.warning('登录已过期，请重新登录')
-          await clearAuthState()
-          await router.push('/login')
-          setTimeout(() => { hasShownLoginExpired = false }, 3000)
-        }
-        return Promise.reject(err)
-      } finally {
-        isRefreshing = false
+        await refreshOnce(sessionId)
+      } catch (error) {
+        await expireSession(sessionId)
+        throw error
       }
     }
-
-    return new Promise((resolve, reject) => {
-      retryQueue.push({ resolve, reject, config: originalRequest })
-    })
+    config.__retried = true
+    return instance(config)
+  }
+  if (code === 403 && config.url !== '/profile/info' && sessionId === auth.sessionId) {
+    syncPermissions()
   }
 
   if (code !== 200) {

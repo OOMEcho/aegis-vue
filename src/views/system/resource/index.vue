@@ -94,6 +94,7 @@
     </el-card>
 
     <el-dialog :title="dialogTitle" v-model="dialogVisible" width="520px">
+      <el-alert type="info" :closable="false" title="白名单优先。资源先匹配最具体的路径，同一路径优先匹配指定方法。"/>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
         <el-form-item label="请求方法" prop="requestMethod">
           <el-select v-model="form.requestMethod" placeholder="请选择请求方法">
@@ -228,6 +229,7 @@ const formRef = ref<FormInstance>()
 function getDefaultForm() {
   return {
     id: null as number | null,
+    version: undefined as number | undefined,
     requestMethod: 'GET',
     requestUri: '',
     permCode: '',
@@ -237,6 +239,7 @@ function getDefaultForm() {
 }
 
 const form = ref(getDefaultForm())
+let originalRule: ReturnType<typeof getDefaultForm>
 
 const rules = {
   requestMethod: [{ required: true, message: '请选择请求方法', trigger: 'change' }],
@@ -333,8 +336,10 @@ async function handleEdit(row: any) {
   dialogTitle.value = '编辑资源'
   try {
     const detail = await getResourceDetail(row.id)
+    originalRule = detail
     form.value = {
       id: detail.id,
+      version: detail.version,
       requestMethod: detail.requestMethod,
       requestUri: detail.requestUri,
       permCode: detail.permCode,
@@ -387,7 +392,16 @@ function submitForm() {
     }
     try {
       if (form.value.id) {
-        await updateResource(form.value)
+        const old = originalRule
+        const next = form.value
+        if (old.status === '0' && (next.status !== '0' || old.requestMethod !== next.requestMethod || old.requestUri !== next.requestUri)) {
+          const confirmed = await ElMessageBox.confirm(
+            `修改后，若没有其他规则匹配原接口 ${old.requestMethod} ${old.requestUri}，所有已登录用户都能访问。确认继续吗？`,
+            '访问范围可能变化', { type: 'warning' }
+          ).then(() => true, () => false)
+          if (!confirmed || next !== form.value) return
+        }
+        await updateResource(next)
         ElMessage.success('修改成功')
       } else {
         await addResource(form.value)
@@ -402,7 +416,7 @@ function submitForm() {
 }
 
 function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除资源 ${row.requestUri} 吗？`, '提示', { type: 'warning' })
+  ElMessageBox.confirm(`永久删除 ${row.requestMethod} ${row.requestUri} 后，若没有其他匹配规则，所有已登录用户都能访问。确认删除吗？`, '提示', { type: 'warning' })
     .then(async () => {
       await deleteResource(row.id)
       ElMessage.success('删除成功')

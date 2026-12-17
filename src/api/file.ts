@@ -51,7 +51,13 @@ export function uploadFile(formData: FormData, directory?: string) {
   return postRequest('/file/upload', formData)
 }
 
-export function uploadFilesBatch(formData: FormData, directory?: string) {
+interface BatchUploadResult {
+  originalFileName: string
+  metadata?: Record<string, unknown>
+  error?: string
+}
+
+export function uploadFilesBatch(formData: FormData, directory?: string): Promise<BatchUploadResult[]> {
   if (directory) formData.append('directory', directory)
   return postRequest('/file/upload/batch', formData)
 }

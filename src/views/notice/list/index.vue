@@ -252,6 +252,7 @@ const queryParams = reactive({
 function getDefaultForm() {
   return {
     id: null as string | null,
+    version: undefined as number | undefined,
     status: '0',
     noticeTitle: '',
     noticeType: '1',
@@ -399,6 +400,7 @@ async function handleEdit(row: any) {
     }
     Object.assign(form, {
       id: String(detail.id),
+      version: detail.version,
       status: String(detail.status),
       noticeTitle: detail.noticeTitle,
       noticeType: detail.noticeType,

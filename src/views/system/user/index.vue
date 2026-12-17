@@ -227,10 +227,8 @@
               <el-input
                 v-model="deptFormLabel"
                 placeholder="请选择部门"
-                clearable
                 readonly
-                suffix-icon="ArrowDown"
-                @clear="clearDeptForm"/>
+                suffix-icon="ArrowDown"/>
             </template>
           </el-popover>
         </el-form-item>
@@ -266,11 +264,13 @@
           </el-select>
         </el-form-item>
         <el-form-item label="角色" prop="roleIds">
-          <el-select v-model="form.roleIds" placeholder="请选择角色" multiple clearable>
+          <el-select :model-value="form.roleIds" placeholder="请选择角色" multiple
+                     :disabled="!availableRoles.some(role => !role.locked)" @update:model-value="changeRoles">
             <el-option
-              v-for="role in roleOptions"
+              v-for="role in availableRoles"
               :key="role.id"
-              :label="role.roleName"
+              :label="role.status === '1' ? role.roleName + '（已停用）' : role.roleName"
+              :disabled="role.locked"
               :value="role.id"/>
           </el-select>
         </el-form-item>
@@ -286,7 +286,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, nextTick } from 'vue'
+import { ref, watch, nextTick, computed } from 'vue'
 import type { FormInstance } from 'element-plus'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -323,7 +323,34 @@ const queryParams = ref({
   deptId: ''
 })
 const tableData = ref<any[]>([])
-const roleOptions = ref<any[]>([])
+interface RoleOption {
+  id: string
+  roleName: string
+  status: string
+  locked?: boolean
+}
+
+const roleOptions = ref<RoleOption[]>([])
+const boundRoles = ref<RoleOption[]>([])
+const revocableRoleIds = ref<string[]>([])
+let originalRoleIds: string[] = []
+const availableRoles = computed(() => {
+  const roles = new Map(roleOptions.value.map(role => [role.id, role]))
+  const revocable = new Set(revocableRoleIds.value)
+  for (const role of boundRoles.value) {
+    roles.set(role.id, { ...role, locked: !revocable.has(role.id) })
+  }
+  return Array.from(roles.values())
+})
+
+function changeRoles(ids: string[]) {
+  if (availableRoles.value.some(role => role.locked && !ids.includes(role.id))) {
+    ElMessage.warning('不能取消该角色')
+    return
+  }
+  form.value.roleIds = ids
+}
+
 const deptTreeData = ref<any[]>([])
 const deptTreeLoading = ref(false)
 const deptTreeProps = { children: 'children', label: 'label' }
@@ -343,6 +370,7 @@ const formRef = ref<FormInstance>()
 function getDefaultForm() {
   return {
     id: null as number | null,
+    version: undefined as number | undefined,
     deptId: null as number | null,
     username: '',
     nickname: '',
@@ -350,15 +378,22 @@ function getDefaultForm() {
     phone: '',
     sex: '0',
     status: '0',
-    roleIds: [] as number[]
+    roleIds: [] as string[]
   }
 }
 
 const form = ref(getDefaultForm())
 
 const rules = {
-  username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
-  nickname: [{ required: true, message: '请输入昵称', trigger: 'blur' }]
+  deptId: [{ required: true, message: '请选择部门', trigger: 'change' }],
+  username: [{ required: true, message: '请输入用户名', trigger: 'blur' }, {
+    validator: (_rule: unknown, value: string, done: (error?: Error) => void) =>
+      done(form.value.id || (value && value.length >= 6 && value.length <= 20)
+        ? undefined : new Error('用户名长度必须在6到20个字符之间')), trigger: 'blur'
+  }],
+  nickname: [{ required: true, whitespace: true, max: 32, message: '请输入1到32个字符的昵称', trigger: 'blur' }],
+  email: [{ required: true, type: 'email' as const, max: 254, message: '请输入有效邮箱，最多254个字符', trigger: 'blur' }],
+  phone: [{ max: 20, message: '手机号最多20个字符', trigger: 'blur' }]
 }
 
 watch(deptQueryFilter, (value) => {
@@ -387,12 +422,20 @@ async function fetchList() {
   }
 }
 
-async function fetchRoles() {
+async function fetchRoles(): Promise<RoleOption[]> {
+  if (!hasPerm(PERMS.role.grant) || !hasPerm(PERMS.role.list)) return []
+  const roles: RoleOption[] = []
   try {
-    const data = await getRolePageList({ pageNum: 1, pageSize: 1000 })
-    roleOptions.value = data.records || []
+    let pageNum = 1
+    while (true) {
+      const data = await getRolePageList({ pageNum: pageNum++, pageSize: 200, assignableOnly: true })
+      roles.push(...data.records)
+      if (!data.hasNext || !data.records.length) break
+    }
+    return roles
   } catch (error) {
     console.error(error)
+    return []
   }
 }
 
@@ -445,7 +488,10 @@ function handleSizeChange(size: number) {
   fetchList()
 }
 
-function handleAdd() {
+async function handleAdd() {
+  roleOptions.value = await fetchRoles()
+  boundRoles.value = []
+  revocableRoleIds.value = []
   dialogTitle.value = '新增用户'
   form.value = getDefaultForm()
   deptFormLabel.value = ''
@@ -461,10 +507,15 @@ function handleAdd() {
 async function handleEdit(row: any) {
   dialogTitle.value = '编辑用户'
   try {
-    const detail = await getUserDetail(row.id)
-    const roleIds = (detail.roleList || []).map((item: any) => item.id)
+    const [detail, roles] = await Promise.all([getUserDetail(row.id), fetchRoles()])
+    roleOptions.value = roles
+    boundRoles.value = detail.roleList || []
+    revocableRoleIds.value = detail.revocableRoleIds || []
+    const roleIds = boundRoles.value.map(role => role.id)
+    originalRoleIds = roleIds.slice()
     form.value = {
       id: detail.id,
+      version: detail.version,
       deptId: detail.deptId,
       username: detail.username,
       nickname: detail.nickname,
@@ -506,6 +557,7 @@ function handleDeptQuerySelect(node: any) {
 
 function handleDeptFormSelect(node: any) {
   form.value.deptId = node.id
+  formRef.value?.clearValidate('deptId')
   deptFormLabel.value = node.label
   deptFormPopoverVisible.value = false
 }
@@ -520,16 +572,6 @@ function clearDeptQuery() {
   })
   queryParams.value.pageNum = 1
   fetchList()
-}
-
-function clearDeptForm() {
-  form.value.deptId = null
-  deptFormLabel.value = ''
-  deptFormFilter.value = ''
-  deptFormPopoverVisible.value = false
-  nextTick(() => {
-    deptFormTreeRef.value?.setCurrentKey(null)
-  })
 }
 
 function syncDeptQueryLabel() {
@@ -579,7 +621,9 @@ function submitForm() {
     }
     try {
       if (form.value.id) {
-        await updateUser(form.value)
+        const { roleIds, ...fields } = form.value
+        const unchanged = roleIds.length === originalRoleIds.length && roleIds.every(id => originalRoleIds.includes(id))
+        await updateUser(unchanged ? fields : form.value)
         ElMessage.success('修改成功')
       } else {
         await addUser(form.value)
@@ -594,7 +638,7 @@ function submitForm() {
 }
 
 function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除用户 ${row.username} 吗？`, '提示', { type: 'warning' })
+  ElMessageBox.confirm(`删除用户 ${row.username} 会清除角色关联、邮箱和手机号，用户名仍会保留。确认删除吗？`, '提示', { type: 'warning' })
     .then(async () => {
       await deleteUser(row.id)
       ElMessage.success('删除成功')
@@ -615,10 +659,12 @@ function handleResetPwd(row: any) {
 }
 
 function handleStatus(row: any) {
-  const actionText = row.status === '0' ? '停用' : '启用'
+  const { id, version } = row
+  const status = row.status === '0' ? '1' : '0'
+  const actionText = status === '1' ? '停用' : '启用'
   ElMessageBox.confirm(`确认${actionText}用户 ${row.username} 吗？`, '提示', { type: 'warning' })
     .then(async () => {
-      await updateUserStatus(row.id)
+      await updateUserStatus(id, { status, version })
       ElMessage.success('操作成功')
       fetchList()
     })
@@ -662,7 +708,6 @@ function statusTagType(value: string) {
 loadDictOptions('DATA_STATUS')
 loadDictOptions('USER_GENDER')
 fetchList()
-fetchRoles()
 fetchDeptTree()
 </script>
 

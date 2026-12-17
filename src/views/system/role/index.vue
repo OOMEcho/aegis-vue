@@ -129,7 +129,7 @@
           <el-input v-model="form.roleName" placeholder="请输入角色名称"/>
         </el-form-item>
         <el-form-item label="角色编码" prop="roleCode">
-          <el-input v-model="form.roleCode" placeholder="请输入角色编码"/>
+          <el-input v-model="form.roleCode" :disabled="!!form.id" placeholder="请输入角色编码"/>
         </el-form-item>
         <el-form-item label="排序" prop="orderNum">
           <el-input-number v-model="form.orderNum" :min="0"/>
@@ -155,7 +155,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog title="权限配置" v-model="permDialogVisible" width="680px">
+    <el-dialog :title="'权限配置 - ' + permTarget?.name" v-model="permDialogVisible" width="680px">
       <div class="perm-dialog">
         <div class="perm-toolbar">
           <el-input
@@ -249,7 +249,7 @@
       <template #footer>
         <div class="dialog-footer">
           <el-button @click="permDialogVisible = false">取消</el-button>
-          <el-button type="primary" @click="saveRolePermissions">保存</el-button>
+          <el-button type="primary" :loading="permSaving" @click="saveRolePermissions">保存</el-button>
         </div>
       </template>
     </el-dialog>
@@ -267,6 +267,9 @@
         </el-form-item>
         <el-form-item v-if="dataScopeForm.dataScope === '2'" label="数据权限">
           <div class="data-scope-box">
+            <div v-if="dataScopeForm.deptCheckStrictly === 1">
+              父子联动时，半选的上级部门也会授权其直属人员，未选中的下级部门不包含在内。
+            </div>
             <div class="data-scope-toolbar">
               <el-checkbox v-model="dataScopeExpandAll" @change="handleExpandChange">展开/折叠</el-checkbox>
               <el-checkbox
@@ -507,6 +510,7 @@ const deptTreeRef = ref<InstanceType<any>>()
 function getDefaultForm() {
   return {
     id: null as number | null,
+    version: undefined as number | undefined,
     roleName: '',
     roleCode: '',
     orderNum: 0,
@@ -528,7 +532,9 @@ const permOptions = ref<any[]>([])
 const permChecked = ref<string[]>([])
 const permKeyword = ref('')
 const permCollapseActive = ref(['M'])
-const currentRoleId = ref<number | null>(null)
+const permTarget = ref<{ id: number; name: string }>()
+const permSaving = ref(false)
+let permRequestId = 0
 
 // Data scope dialog
 const dataScopeDialogVisible = ref(false)
@@ -538,6 +544,7 @@ const dataScopeExpandAll = ref(true)
 const dataScopeCheckAll = ref(false)
 const dataScopeCheckHalf = ref(false)
 const dataScopeForm = ref({
+  version: undefined as number | undefined,
   id: null as number | null,
   dataScope: '1',
   deptCheckStrictly: 1
@@ -694,6 +701,7 @@ function handleEdit(row: any) {
   dialogTitle.value = '编辑角色'
   form.value = {
     id: row.id,
+    version: row.version,
     roleName: row.roleName,
     roleCode: row.roleCode,
     orderNum: row.orderNum || 0,
@@ -726,7 +734,7 @@ function submitForm() {
 }
 
 function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除角色 ${row.roleName} 吗？`, '提示', { type: 'warning' })
+  ElMessageBox.confirm(`删除角色 ${row.roleName} 将清理权限和部门关联，角色编码仍会保留。确认删除吗？`, '提示', { type: 'warning' })
     .then(async () => {
       await deleteRole(row.id)
       ElMessage.success('删除成功')
@@ -737,10 +745,12 @@ function handleDelete(row: any) {
 }
 
 function handleStatus(row: any) {
-  const actionText = row.status === '0' ? '停用' : '启用'
+  const { id, version } = row
+  const status = row.status === '0' ? '1' : '0'
+  const actionText = status === '1' ? '停用' : '启用'
   ElMessageBox.confirm(`确认${actionText}角色 ${row.roleName} 吗？`, '提示', { type: 'warning' })
     .then(async () => {
-      await updateRoleStatus(row.id)
+      await updateRoleStatus(id, { status, version })
       ElMessage.success('操作成功')
       fetchList()
     })
@@ -749,9 +759,14 @@ function handleStatus(row: any) {
 }
 
 async function openPermDialog(row: any) {
-  currentRoleId.value = row.id
+  if (permSaving.value) return
+  const requestId = ++permRequestId
+  const target = { id: row.id, name: row.roleName }
   try {
-    permChecked.value = await getRolePermissions(row.id)
+    const checked = await getRolePermissions(target.id)
+    if (requestId !== permRequestId) return
+    permTarget.value = target
+    permChecked.value = checked
     permKeyword.value = ''
     permCollapseActive.value = ['M']
     permDialogVisible.value = true
@@ -761,12 +776,16 @@ async function openPermDialog(row: any) {
 }
 
 async function saveRolePermissions() {
+  if (permSaving.value || !permTarget.value) return
+  permSaving.value = true
   try {
-    await assignRolePermissions(currentRoleId.value!, permChecked.value)
+    await assignRolePermissions(permTarget.value.id, permChecked.value)
     ElMessage.success('权限配置成功')
     permDialogVisible.value = false
   } catch (error) {
     console.error(error)
+  } finally {
+    permSaving.value = false
   }
 }
 
@@ -791,8 +810,9 @@ async function openDataScopeDialog(row: any) {
     deptChecked.value = data.checkedKeys || []
     dataScopeForm.value = {
       id: row.id,
-      dataScope: row.dataScope || '1',
-      deptCheckStrictly: row.deptCheckStrictly == null ? 1 : row.deptCheckStrictly
+      version: data.version,
+      dataScope: data.dataScope,
+      deptCheckStrictly: data.deptCheckStrictly ?? 1
     }
     dataScopeExpandAll.value = true
     dataScopeDialogVisible.value = true
@@ -1004,6 +1024,7 @@ async function saveDataScope() {
       : checkedKeys
     const payload = {
       id: dataScopeForm.value.id,
+      version: dataScopeForm.value.version,
       dataScope: dataScopeForm.value.dataScope,
       deptIds,
       deptCheckStrictly: dataScopeForm.value.deptCheckStrictly

@@ -50,6 +50,7 @@
         <div class="upload-row">
           <el-upload
             ref="batchUploadRef"
+            :disabled="batchUploading"
             action="#"
             multiple
             :auto-upload="false"
@@ -58,7 +59,7 @@
             :on-remove="handleBatchRemove">
             <el-button v-perm="PERMS.file.uploadBatch">选择批量文件</el-button>
           </el-upload>
-          <el-button type="success" v-perm="PERMS.file.uploadBatch" @click="submitBatchUpload">
+          <el-button type="success" v-perm="PERMS.file.uploadBatch" :loading="batchUploading" @click="submitBatchUpload">
             批量上传
           </el-button>
         </div>
@@ -78,6 +79,7 @@
                     size="small"
                     icon="Refresh"
                     class="action-icon is-neutral"
+                    :loading="scope.row.retrying"
                     @click="retryFailed(scope.row)"/>
                 </el-tooltip>
                 <el-tooltip content="移除" placement="top" popper-class="action-tooltip">
@@ -201,6 +203,7 @@ const loading = ref(false)
 const total = ref(0)
 const uploadDirectory = ref('')
 const uploadPlatform = ref('')
+const batchUploading = ref(false)
 const batchFileList = ref<any[]>([])
 const fileRecords = ref<any[]>([])
 const failedUploads = ref<any[]>([])
@@ -290,7 +293,7 @@ async function uploadOneFileByPresigned(file: File, directory: string) {
   })
 }
 
-function addFailedUpload(file: any, reason: string, mode = 'normal') {
+function addFailedUpload(file: any, reason: string, mode: 'normal' | 'batch' | 'presigned', directory: string, platform?: string) {
   if (!file) {
     return
   }
@@ -302,16 +305,19 @@ function addFailedUpload(file: any, reason: string, mode = 'normal') {
     uid,
     name: file.name,
     file,
-    platform: uploadPlatform.value,
-    directory: uploadDirectory.value,
+    platform,
+    directory,
+    retrying: false,
     mode,
     reason: reason || '上传失败'
   })
 }
 
 async function handleSingleUpload(option: any) {
+  const platform = uploadPlatform.value
+  const directory = uploadDirectory.value
   try {
-    const record = await uploadOneFile(option.file, uploadPlatform.value, uploadDirectory.value)
+    const record = await uploadOneFile(option.file, platform, directory)
     if (record) {
       await fetchList()
       ElMessage.success('上传成功')
@@ -322,7 +328,7 @@ async function handleSingleUpload(option: any) {
   } catch (error) {
     console.error(error)
     ElMessage.error(`上传失败：${option.file?.name || ''}`)
-    addFailedUpload(option.file, '单文件上传失败', 'normal')
+    addFailedUpload(option.file, '单文件上传失败', 'normal', directory, platform)
     if (option.onError) {
       option.onError(error)
     }
@@ -330,11 +336,12 @@ async function handleSingleUpload(option: any) {
 }
 
 async function handlePresignedUpload(option: any) {
+  const directory = uploadDirectory.value
   try {
     if (uploadPlatform.value) {
       ElMessage.warning('预签名上传使用系统默认存储平台，已忽略当前手动平台选择')
     }
-    const record = await uploadOneFileByPresigned(option.file, uploadDirectory.value)
+    const record = await uploadOneFileByPresigned(option.file, directory)
     if (record) {
       await fetchList()
       ElMessage.success('预签名上传成功')
@@ -345,7 +352,7 @@ async function handlePresignedUpload(option: any) {
   } catch (error: any) {
     console.error(error)
     ElMessage.error(error?.message || `预签名上传失败：${option.file?.name || ''}`)
-    addFailedUpload(option.file, '预签名上传失败', 'presigned')
+    addFailedUpload(option.file, '预签名上传失败', 'presigned', directory)
     if (option.onError) {
       option.onError(error)
     }
@@ -361,37 +368,52 @@ function handleBatchRemove(_file: any, fileList: any[]) {
 }
 
 async function submitBatchUpload() {
+  if (batchUploading.value) return
   if (!batchFileList.value.length) {
     ElMessage.warning('请先选择文件')
     return
   }
+  batchUploading.value = true
+  const files = batchFileList.value.map(item => item.raw)
+  const directory = uploadDirectory.value
   const formData = new FormData()
-  batchFileList.value.forEach(item => {
-    formData.append('files', item.raw)
-  })
+  files.forEach(file => formData.append('files', file))
   try {
-    await uploadFilesBatch(formData, uploadDirectory.value)
+    const results = await uploadFilesBatch(formData, directory)
+    let failed = 0
+    results.forEach((result, index) => {
+      if (!result.metadata) {
+        failed++
+        addFailedUpload(files[index], result.error || '上传失败', 'batch', directory)
+      }
+    })
+    batchFileList.value = []
+    batchUploadRef.value?.clearFiles()
+    if (failed) ElMessage.warning(`上传成功 ${files.length - failed} 个，失败 ${failed} 个`)
+    else ElMessage.success('批量上传成功')
+  } catch {
+    ElMessage.warning('未能确认批量上传结果，请核对文件列表后再重试')
+  } finally {
+    batchUploading.value = false
     await fetchList()
-    batchFileList.value = []
-    if (batchUploadRef.value) {
-      batchUploadRef.value.clearFiles()
-    }
-    ElMessage.success('批量上传成功')
-  } catch (error) {
-    console.error(error)
-    ElMessage.error('批量上传失败')
-    batchFileList.value.forEach(item => addFailedUpload(item.raw || item, '批量上传失败', 'normal'))
-    batchFileList.value = []
-    if (batchUploadRef.value) {
-      batchUploadRef.value.clearFiles()
-    }
   }
 }
 
 async function retryFailed(item: any) {
+  if (item.retrying) return
+  item.retrying = true
   try {
     let record = null
-    if (item.mode === 'presigned') {
+    if (item.mode === 'batch') {
+      const data = new FormData()
+      data.append('files', item.file)
+      const [result] = await uploadFilesBatch(data, item.directory)
+      if (!result.metadata) {
+        item.reason = result.error || '上传失败'
+        throw new Error(item.reason)
+      }
+      record = result.metadata
+    } else if (item.mode === 'presigned') {
       record = await uploadOneFileByPresigned(item.file, item.directory)
     } else {
       record = await uploadOneFile(item.file, item.platform, item.directory)
@@ -405,6 +427,8 @@ async function retryFailed(item: any) {
   } catch (error) {
     console.error(error)
     ElMessage.error(`重试失败：${item.name}`)
+  } finally {
+    item.retrying = false
   }
 }
 
@@ -502,7 +526,7 @@ async function handleDelete(row: any) {
     .then(async () => {
       await deleteFile(row.filePath)
       await fetchList()
-      ElMessage.success('删除成功')
+      ElMessage.success('已提交删除')
     })
     .catch(() => {
     })

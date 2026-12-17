@@ -28,6 +28,6 @@ export function updateUser(data: Record<string, unknown>) {
   return putRequest('/user/update', data)
 }
 
-export function updateUserStatus(id: number) {
-  return putRequest(`/user/updateStatus/${id}`)
+export function updateUserStatus(id: number, data: { status: '0' | '1'; version: number }) {
+  return putRequest(`/user/updateStatus/${id}`, data)
 }

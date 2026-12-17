@@ -1,13 +1,11 @@
 import NProgress from 'nprogress'
 import 'nprogress/nprogress.css'
-import router from './index'
-import { addDynamicRoute, resetRouter } from './index'
+import router, { resetRouter } from './index'
 import { useAuthStore } from '@/stores/auth'
 import { usePermissionStore } from '@/stores/permission'
 import { useTagsViewStore } from '@/stores/tagsView'
 import type { RouteLocationNormalized } from 'vue-router'
-
-let is404Added = false
+import { installRoutes } from './permissions'
 
 function resolvePageTitle(to: RouteLocationNormalized): string {
   const matched = Array.isArray(to?.matched) ? [...to.matched].reverse() : []
@@ -34,30 +32,17 @@ router.beforeEach(async (to, from, next) => {
       if (hasRoutes) {
         next()
       } else {
+        const sessionId = authStore.sessionId
         try {
           const userInfo = await authStore.fetchUserInfo()
-          const accessRoutes = permissionStore.generateRoutes(userInfo)
-
-          accessRoutes.forEach(route => {
-            addDynamicRoute(route)
-          })
-
-          if (!is404Added) {
-            router.addRoute({
-              path: '/:pathMatch(.*)*',
-              name: 'CatchAll404',
-              redirect: '/404'
-            })
-            is404Added = true
-          }
-
-          next({ ...to, replace: true })
+          installRoutes(userInfo)
+          next({ path: to.path, query: to.query, hash: to.hash, replace: true })
         } catch (error) {
+          if (authStore.sessionId !== sessionId) return next(false)
           console.error('获取路由失败', error)
           authStore.clearToken()
           permissionStore.reset()
           resetRouter()
-          is404Added = false
           next('/login')
           NProgress.done()
         }

@@ -1,6 +1,6 @@
 import { getDictionaryList } from '@/api/dictionary'
 
-interface DictItem {
+export interface DictItem {
   dictLabel: string
   dictValue: string
   dictSort?: number
@@ -12,13 +12,26 @@ interface CacheEntry {
   ts: number
 }
 
-const dictCache: Record<string, CacheEntry> = {}
-const dictPending: Record<string, Promise<DictItem[]>> = {}
+const dictCache: Record<string, CacheEntry> = Object.create(null)
+const dictPending: Record<string, Promise<DictItem[]>> = Object.create(null)
+const listeners = new Set<(type: string) => void>()
+
+export function subscribeDict(listener: (type: string) => void) {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export function invalidateDict(type: string) {
+  delete dictCache[type]
+  delete dictPending[type]
+  listeners.forEach(listener => listener(type))
+}
+
 const DICT_CACHE_TTL = 30 * 60 * 1000
 
 function normalizeDict(list: DictItem[]): DictItem[] {
   return (list || [])
-    .filter(item => item.status !== '1')
+    .slice()
     .sort((a, b) => (a.dictSort || 0) - (b.dictSort || 0))
 }
 
@@ -33,18 +46,20 @@ export async function loadDict(dictType: string): Promise<DictItem[]> {
   if (dictPending[dictType] != null) {
     return dictPending[dictType]
   }
-  dictPending[dictType] = getDictionaryList(dictType)
-    .then((list: any) => {
+  const task: Promise<DictItem[]> = getDictionaryList(dictType)
+    .then((list: DictItem[]) => {
+      if (dictPending[dictType] !== task) return loadDict(dictType)
       const normalized = normalizeDict(list)
       dictCache[dictType] = { data: normalized, ts: Date.now() }
       delete dictPending[dictType]
       return normalized
     })
     .catch((error: unknown) => {
-      delete dictPending[dictType]
+      if (dictPending[dictType] === task) delete dictPending[dictType]
       throw error
     })
-  return dictPending[dictType]
+  dictPending[dictType] = task
+  return task
 }
 
 export function getDictLabel(options: DictItem[] = [], value: string | number): string {

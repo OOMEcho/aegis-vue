@@ -173,6 +173,7 @@ const formRef = ref<FormInstance>()
 function getDefaultForm() {
   return {
     id: null as number | null,
+    version: undefined as number | undefined,
     permName: '',
     permCode: '',
     permType: 'A',
@@ -244,6 +245,7 @@ function handleEdit(row: any) {
   dialogTitle.value = '编辑权限'
   Object.assign(form, {
     id: row.id,
+    version: row.version,
     permName: row.permName,
     permCode: row.permCode,
     permType: row.permType,

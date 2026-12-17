@@ -100,6 +100,7 @@ import AsideComponent from '@/components/Aside/index.vue'
 import TagsView from '@/components/TagsView/index.vue'
 import { getAvatarPreview, logout } from '@/api/profile'
 import { getUnreadCount } from '@/api/notice'
+import { syncPermissions } from '@/router/permissions'
 import { resetRouter } from '@/router'
 import { useAuthStore } from '@/stores/auth'
 import { usePermissionStore } from '@/stores/permission'
@@ -296,8 +297,16 @@ watch(() => route.path, () => { if (menuSearchVisible.value) menuSearchVisible.v
 fetchUserInfo()
 fetchUnreadCount()
 
-onMounted(() => { document.addEventListener('keydown', handleGlobalKeydown) })
+function handleVisibilityChange() {
+  if (document.visibilityState === 'visible') syncPermissions()
+}
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  document.addEventListener('keydown', handleGlobalKeydown)
+})
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   document.removeEventListener('keydown', handleGlobalKeydown)
   revokeAvatarPreview()
 })

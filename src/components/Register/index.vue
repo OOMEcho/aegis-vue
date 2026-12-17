@@ -183,13 +183,6 @@ const registerForm = reactive({
   username: '', email: '', code: '', password: '', confirmPassword: ''
 })
 
-const validateEmail = (_rule: unknown, value: string, callback: (err?: Error) => void) => {
-  const emailReg = /^[a-zA-Z0-9_-]+@[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)+$/
-  if (!value) callback(new Error('请输入邮箱'))
-  else if (!emailReg.test(value)) callback(new Error('请输入正确的邮箱格式'))
-  else callback()
-}
-
 const validateConfirmPassword = (_rule: unknown, value: string, callback: (err?: Error) => void) => {
   if (!value) callback(new Error('请确认密码'))
   else if (value !== registerForm.password) callback(new Error('两次输入的密码不一致'))
@@ -202,7 +195,7 @@ const registerRules = {
     { min: 6, max: 20, message: '用户名长度必须在6到20个字符之间', trigger: 'blur' },
     { pattern: /^[a-zA-Z0-9_]+$/, message: '用户名只能包含字母、数字和下划线', trigger: 'blur' }
   ],
-  email: [{ required: true, validator: validateEmail, trigger: 'blur' }],
+  email: [{ required: true, type: 'email', max: 254, message: '请输入有效邮箱，最多254个字符', trigger: 'blur' }],
   code: [
     { required: true, message: '请输入验证码', trigger: 'blur' },
     { len: 6, message: '验证码长度为6位', trigger: 'blur' }

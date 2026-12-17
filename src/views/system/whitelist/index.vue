@@ -161,6 +161,7 @@ const formRef = ref<FormInstance>()
 function getDefaultForm() {
   return {
     id: null as number | null,
+    version: undefined as number | undefined,
     requestMethod: 'GET',
     requestUri: '',
     description: '',
@@ -226,6 +227,7 @@ async function handleEdit(row: any) {
     const detail = await getWhitelistDetail(row.id)
     Object.assign(form, {
       id: detail.id,
+      version: detail.version,
       requestMethod: detail.requestMethod,
       requestUri: detail.requestUri,
       description: detail.description,
@@ -260,7 +262,7 @@ function submitForm() {
 }
 
 function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除白名单 ${row.requestUri} 吗？`, '提示', { type: 'warning' })
+  ElMessageBox.confirm(`永久删除白名单 ${row.requestUri} 后，接口将按其余白名单和资源规则判断访问权限。确认删除吗？`, '提示', { type: 'warning' })
     .then(async () => {
       await deleteWhitelist(row.id)
       ElMessage.success('删除成功')

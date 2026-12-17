@@ -1,11 +1,7 @@
-import { getRequest, postRequest, putRequest, deleteRequest } from '@/utils/request'
+import { getRequest, postRequest, putRequest } from '@/utils/request'
 
 export function addDictionary(data: Record<string, unknown>) {
   return postRequest('/dictionary/add', data)
-}
-
-export function deleteDictionary(id: number) {
-  return deleteRequest(`/dictionary/delete/${id}`)
 }
 
 export function getDictionaryList(dictType: string) {

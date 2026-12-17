@@ -96,6 +96,7 @@ const profileFormRef = ref<FormInstance>()
 const passwordFormRef = ref<FormInstance>()
 
 const profileForm = reactive({
+  version: undefined as number | undefined,
   username: '',
   nickname: '',
   email: '',
@@ -110,7 +111,9 @@ const passwordForm = reactive({
 })
 
 const profileRules = {
-  nickname: [{ required: true, message: '请输入昵称', trigger: 'blur' }]
+  nickname: [{ required: true, whitespace: true, max: 32, message: '请输入1到32个字符的昵称', trigger: 'blur' }],
+  email: [{ required: true, type: 'email' as const, max: 254, message: '请输入有效邮箱，最多254个字符', trigger: 'blur' }],
+  phone: [{ max: 20, message: '手机号最多20个字符', trigger: 'blur' }]
 }
 
 const passwordRules = {
@@ -144,7 +147,22 @@ const roleText = computed(() => {
   return userInfo.value.roleList.map((item: any) => item.roleName).join('、')
 })
 
-watch(userInfo, (info: any) => {
+watch(userInfo, (info, previous) => {
+  // 上传头像后保留草稿，仅同步此次上传产生的版本。
+  if (previous && info.username === previous.username && info.avatar !== previous.avatar) {
+    const fields = ['nickname', 'email', 'phone', 'sex'] as const
+    const dirty = fields.some(key => profileForm[key] !== (previous[key] || (key === 'sex' ? '0' : '')))
+    if (dirty) {
+      if (profileForm.version != null && info.version === profileForm.version + 1 &&
+          fields.every(key => info[key] === previous[key])) {
+        profileForm.version = info.version
+      } else {
+        ElMessage.warning('个人资料已发生其他变更，请保留填写内容并刷新后重试')
+      }
+      return
+    }
+  }
+  profileForm.version = info.version
   profileForm.username = info.username || ''
   profileForm.nickname = info.nickname || ''
   profileForm.email = info.email || ''
@@ -223,6 +241,7 @@ function submitProfile() {
     }
     try {
       const payload = {
+        version: profileForm.version,
         nickname: profileForm.nickname,
         email: profileForm.email,
         phone: profileForm.phone,

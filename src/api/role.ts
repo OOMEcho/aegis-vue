@@ -52,6 +52,6 @@ export function updateRoleDataScope(data: Record<string, unknown>) {
   return putRequest('/role/updateRoleDataScope', data)
 }
 
-export function updateRoleStatus(id: number) {
-  return putRequest(`/role/updateStatus/${id}`)
+export function updateRoleStatus(id: number, data: { status: '0' | '1'; version: number }) {
+  return putRequest(`/role/updateStatus/${id}`, data)
 }

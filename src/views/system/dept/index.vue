@@ -204,6 +204,7 @@ const formRef = ref<FormInstance>()
 function getDefaultForm() {
   return {
     id: null as number | null,
+    version: undefined as number | undefined,
     deptName: '',
     parentId: null as number | null,
     orderNum: 0,
@@ -275,6 +276,7 @@ async function handleEdit(row: any) {
     const detail = await getDeptDetail(row.id)
     form.value = {
       id: detail.id,
+      version: detail.version,
       deptName: detail.deptName,
       parentId: detail.parentId,
       orderNum: detail.orderNum,
@@ -396,7 +398,7 @@ function submitForm() {
 }
 
 function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除部门 ${row.deptName} 吗？`, '提示', { type: 'warning' })
+  ElMessageBox.confirm(`删除部门 ${row.deptName} 会同时清理对应的角色数据范围关联。确认删除吗？`, '提示', { type: 'warning' })
     .then(async () => {
       await deleteDept(row.id)
       ElMessage.success('删除成功')

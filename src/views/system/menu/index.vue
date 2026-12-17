@@ -131,7 +131,7 @@
               :key="item.id"
               :label="item.menuName"
               :value="item.id"
-              :disabled="item.menuType === 'M'"/>
+              :disabled="item.menuType === 'M' || item.status === '1'"/>
           </el-select>
           <div class="form-hint">菜单不能创建子菜单，请选择目录作为上级</div>
         </el-form-item>
@@ -142,14 +142,14 @@
           <el-input v-model="form.name" placeholder="请输入路由名称"/>
         </el-form-item>
         <el-form-item label="路由地址" prop="path">
-          <el-input v-model="form.path" placeholder="如 user 或 /user"/>
-          <div class="form-hint">仅支持英文字母；不带"/"将自动拼接父级路径，带"/"视为完整路径</div>
+          <el-input v-model="form.path" placeholder="如 /system/user"/>
+          <div class="form-hint">请输入以 / 开头的路径。菜单最终路径须对应 views 下的页面。</div>
           <div v-if="parentPathHint" class="form-hint">当前父级：{{ parentPathHint }}</div>
         </el-form-item>
         <el-form-item label="菜单类型" prop="menuType">
           <el-radio-group v-model="form.menuType">
             <el-radio value="D">目录</el-radio>
-            <el-radio value="M">菜单</el-radio>
+            <el-radio value="M" :disabled="hasChildMenus">菜单</el-radio>
           </el-radio-group>
         </el-form-item>
         <el-form-item label="菜单图标" prop="icon">
@@ -178,12 +178,12 @@
       <template #footer>
         <div class="dialog-footer">
           <el-button @click="dialogVisible = false">取消</el-button>
-          <el-button type="primary" @click="submitForm">确定</el-button>
+          <el-button type="primary" :loading="saving" @click="submitForm">确定</el-button>
         </div>
       </template>
     </el-dialog>
 
-    <el-dialog title="权限配置" v-model="permDialogVisible" width="680px">
+    <el-dialog :title="'权限配置 - ' + permTarget?.name" v-model="permDialogVisible" width="680px">
       <div class="perm-dialog">
         <div class="perm-toolbar">
           <el-input
@@ -223,7 +223,7 @@
       <template #footer>
         <div class="dialog-footer">
           <el-button @click="permDialogVisible = false">取消</el-button>
-          <el-button type="primary" @click="saveMenuPermissions">保存</el-button>
+          <el-button type="primary" :loading="permSaving" @click="saveMenuPermissions">保存</el-button>
         </div>
       </template>
     </el-dialog>
@@ -257,6 +257,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted } from 'vue'
+import { hasMenuView } from '@/stores/permission'
 import type { FormInstance } from 'element-plus'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -288,6 +289,7 @@ const menuOptions = ref<any[]>([])
 const expandAll = ref(true)
 const tableKey = ref(0)
 const dialogVisible = ref(false)
+const saving = ref(false)
 const dialogTitle = ref('')
 
 const formRef = ref<FormInstance>()
@@ -297,7 +299,9 @@ const permDialogVisible = ref(false)
 const permOptions = ref<any[]>([])
 const permChecked = ref<string[]>([])
 const permKeyword = ref('')
-const currentMenuId = ref<number | null>(null)
+const permTarget = ref<{ id: number; name: string }>()
+const permSaving = ref(false)
+let permRequestId = 0
 
 // Icon dialog
 const iconDialogVisible = ref(false)
@@ -307,6 +311,7 @@ const iconOptions = ref<string[]>([])
 function getDefaultForm() {
   return {
     id: null as number | null,
+    version: undefined as number | undefined,
     menuCode: '',
     menuName: '',
     parentId: 0,
@@ -332,7 +337,8 @@ const validateParent = (rule: any, value: any, callback: any) => {
     return
   }
   const parent = menuOptions.value.find(item => item.id === value)
-  if (parent && parent.menuType === 'M') {
+  if (!parent) return callback(new Error('上级菜单不存在，请重新选择'))
+  if (parent.menuType === 'M') {
     callback(new Error('菜单不能创建子菜单，请选择目录作为上级'))
     return
   }
@@ -344,15 +350,53 @@ const validatePath = (rule: any, value: any, callback: any) => {
     return callback(new Error('请输入路由地址'))
   }
 
-  const reg = /^\/[A-Za-z0-9-]+(\/[A-Za-z0-9-]+)*$/
+  const reg = /^\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/
 
   if (!reg.test(value)) {
     return callback(
-      new Error('路由地址需以 / 开头，仅支持字母、数字、-，可多级路径')
+      new Error('路由地址需以 / 开头，仅支持字母、数字、下划线和短横杠，可多级路径')
     )
   }
 
-  callback()
+  const parent = parentPathHint.value
+  const path = parent && !value.startsWith(parent + '/') && value !== parent ? parent + value : value
+  callback(checkMenuPath(path))
+}
+
+// 目录路径变更时，按后端的级联更新规则检查每个下级页面的最终路径。
+function checkMenuPath(path: string): Error | undefined {
+  if (path.length > 128) return new Error('菜单路径不能超过128个字符')
+  if (form.value.menuType === 'M') {
+    return hasMenuView(path) ? undefined : new Error('找不到对应的前端页面 ' + path)
+  }
+  if (!form.value.id) return
+  const original = menuOptions.value.find(item => item.id === form.value.id)
+  if (!original) return new Error('菜单已变更，请刷新后重试')
+  if (original.path === path) return
+
+  const children = new Map<string, typeof menuOptions.value>()
+  for (const item of menuOptions.value) {
+    if (!children.has(item.parentId)) children.set(item.parentId, [])
+    children.get(item.parentId)!.push(item)
+  }
+  const pending = [original]
+  const visited = new Set()
+  while (pending.length) {
+    const parent = pending.pop()
+    if (visited.has(parent.id)) return new Error('菜单层级存在循环，请检查上级菜单')
+    visited.add(parent.id)
+    for (const child of children.get(parent.id) || []) {
+      if (!child.path || !child.path.startsWith(parent.path + '/')) {
+        return new Error('下级菜单路径与原目录不一致，请先调整下级菜单')
+      }
+      const nextPath = path + child.path.slice(original.path.length)
+      if (nextPath.length > 128) return new Error('下级菜单路径超过128个字符 ' + nextPath)
+      if (child.menuType === 'M' && !hasMenuView(nextPath)) {
+        return new Error('找不到对应的前端页面 ' + nextPath)
+      }
+      pending.push(child)
+    }
+  }
 }
 
 const rules = {
@@ -369,6 +413,10 @@ const rules = {
 }
 
 // Computed
+const hasChildMenus = computed(() =>
+  !!form.value.id && menuOptions.value.some(item => item.parentId === form.value.id)
+)
+
 const parentOptions = computed(() => {
   if (!form.value.id) {
     return menuOptions.value
@@ -377,12 +425,12 @@ const parentOptions = computed(() => {
   return menuOptions.value.filter(item => {
     const visited = new Set<typeof item.id>()
     let current = item.id
-    while (current && !visited.has(current)) {
+    while (current && current !== '0' && !visited.has(current)) {
       if (current === form.value.id) return false
       visited.add(current)
       current = parents.get(current)
     }
-    return !current
+    return !current || current === '0'
   })
 })
 
@@ -440,7 +488,8 @@ async function fetchList() {
   loading.value = true
   try {
     const list = await getMenuList(queryParams.value)
-    menuOptions.value = list || []
+    const filtered = Object.values(queryParams.value).some(Boolean)
+    menuOptions.value = (filtered ? await getMenuList({}) : list) || []
     tableData.value = buildTree(list || [])
   } catch (error) {
     console.error(error)
@@ -485,6 +534,7 @@ async function handleEdit(row: any) {
     const detail = await getMenuDetail(row.id)
     form.value = {
       id: detail.id,
+      version: detail.version,
       menuCode: detail.menuCode,
       menuName: detail.menuName,
       parentId: detail.parentId === 0 || detail.parentId === '0' || detail.parentId === null || detail.parentId === undefined ? 0 : detail.parentId,
@@ -503,29 +553,37 @@ async function handleEdit(row: any) {
   }
 }
 
-function submitForm() {
-  formRef.value?.validate(async (valid) => {
-    if (!valid) {
-      return
+async function submitForm() {
+  if (saving.value) return
+  saving.value = true
+  const current = form.value
+  try {
+    // 用完整菜单校验编辑期间新增或被筛选隐藏的下级页面。
+    if (current.id || current.parentId) {
+      const menus = await getMenuList({})
+      if (!dialogVisible.value || current !== form.value) return
+      menuOptions.value = menus
     }
-    try {
-      if (form.value.id) {
-        await updateMenu(form.value)
-        ElMessage.success('修改成功')
-      } else {
-        await addMenu(form.value)
-        ElMessage.success('新增成功')
-      }
-      dialogVisible.value = false
-      fetchList()
-    } catch (error) {
-      console.error(error)
+    const valid = await formRef.value?.validate().catch(() => false)
+    if (!valid || !dialogVisible.value || current !== form.value) return
+    if (current.id) {
+      await updateMenu(current)
+      ElMessage.success('修改成功')
+    } else {
+      await addMenu(current)
+      ElMessage.success('新增成功')
     }
-  })
+    if (current === form.value) dialogVisible.value = false
+    fetchList()
+  } catch (error) {
+    console.error(error)
+  } finally {
+    saving.value = false
+  }
 }
 
 function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除菜单 ${row.menuName} 吗？`, '提示', { type: 'warning' })
+  ElMessageBox.confirm(`永久删除菜单 ${row.menuName} 会同时清理菜单权限关联。确认删除吗？`, '提示', { type: 'warning' })
     .then(async () => {
       await deleteMenu(row.id)
       ElMessage.success('删除成功')
@@ -536,9 +594,14 @@ function handleDelete(row: any) {
 }
 
 async function openPermDialog(row: any) {
-  currentMenuId.value = row.id
+  if (permSaving.value) return
+  const requestId = ++permRequestId
+  const target = { id: row.id, name: row.menuName }
   try {
-    permChecked.value = await getMenuPermissions(row.id)
+    const checked = await getMenuPermissions(target.id)
+    if (requestId !== permRequestId) return
+    permTarget.value = target
+    permChecked.value = checked
     permKeyword.value = ''
     permDialogVisible.value = true
   } catch (error) {
@@ -547,12 +610,16 @@ async function openPermDialog(row: any) {
 }
 
 async function saveMenuPermissions() {
+  if (permSaving.value || !permTarget.value) return
+  permSaving.value = true
   try {
-    await assignMenuPermissions(currentMenuId.value!, permChecked.value)
+    await assignMenuPermissions(permTarget.value.id, permChecked.value)
     ElMessage.success('权限配置成功')
     permDialogVisible.value = false
   } catch (error) {
     console.error(error)
+  } finally {
+    permSaving.value = false
   }
 }
 

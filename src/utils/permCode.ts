@@ -10,6 +10,10 @@ export const PERMS = {
   },
   role: {
     page: 'system:role:page',
+    list: 'system:role:list',
+    grant: 'system:role:selectAll',
+    revoke: 'system:role:cancel',
+    revokeAll: 'system:role:cancelAll',
     add: 'system:role:add:btn',
     update: 'system:role:update:btn',
     delete: 'system:role:delete:btn',
@@ -43,8 +47,7 @@ export const PERMS = {
   },
   dict: {
     add: 'system:dict:add:btn',
-    update: 'system:dict:update:btn',
-    delete: 'system:dict:delete:btn'
+    update: 'system:dict:update:btn'
   },
   whitelist: {
     add: 'system:whitelist:add:btn',

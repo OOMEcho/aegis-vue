@@ -105,6 +105,10 @@ function normalizePath(path: string): string {
   return path.startsWith('/') ? path : `/${path}`
 }
 
+export function hasMenuView(path: string) {
+  return Object.hasOwn(viewModules, `/src/views${path}/index.vue`)
+}
+
 function loadView(path: string) {
   const viewPath = path.replace(/\/$/, '')
   const modulePath = `/src/views${viewPath}/index.vue`
